@@ -26,7 +26,7 @@ window.SpellerEngine = (() => {
     unlockedStage: 1,
     earnedBelts: [],
     masteredVocabDecks: [],
-    currentMode: "stage", // "stage" | "challenge" | "vocab"
+    currentMode: "stage", // "stage" | "challenge" | "graduation" | "vocab"
     currentStageNum: 1,
     currentVocabId: null,
     challengeTargetStage: null,
@@ -49,6 +49,10 @@ window.SpellerEngine = (() => {
       return { name: "Novice (No Belt Yet)", color: "#e2e8f0", border: "#cbd5e1", text: "#475569", stripe: null };
     }
     return getBeltForStage(Math.max(...state.earnedBelts));
+  }
+
+  function isGraduated() {
+    return state.earnedBelts.includes(window.CURRICULUM.stages.length);
   }
 
   function load() {
@@ -112,6 +116,7 @@ window.SpellerEngine = (() => {
     state.firstTryCorrectCount = 0;
   }
 
+  // Test out of (targetStageNum - 1) to jump straight to targetStageNum
   function startChallengeFor(targetStageNum) {
     const prereqStageNum = targetStageNum - 1;
     const prereqStage = getStage(prereqStageNum);
@@ -122,6 +127,29 @@ window.SpellerEngine = (() => {
     state.currentVocabId = null;
     state.challengeTargetStage = targetStageNum;
     state.sessionWords = shuffled.slice(0, Math.min(4, shuffled.length));
+    state.wordIndex = 0;
+    state.firstTryCorrectCount = 0;
+  }
+
+  // Master Graduation Exam: 1 word each from the final 6 stages (13-18) to unlock the Dojo
+  function startGraduationChallenge() {
+    const totalStages = window.CURRICULUM.stages.length;
+    const startStage = Math.max(1, totalStages - 5);
+    const sampledWords = [];
+
+    for (let s = startStage; s <= totalStages; s++) {
+      const stageObj = getStage(s);
+      if (stageObj && stageObj.words.length) {
+        const pick = stageObj.words[Math.floor(Math.random() * stageObj.words.length)];
+        sampledWords.push(pick);
+      }
+    }
+
+    state.currentMode = "graduation";
+    state.currentStageNum = totalStages;
+    state.currentVocabId = null;
+    state.challengeTargetStage = totalStages + 1;
+    state.sessionWords = sampledWords;
     state.wordIndex = 0;
     state.firstTryCorrectCount = 0;
   }
@@ -197,9 +225,18 @@ window.SpellerEngine = (() => {
     }
   }
 
+  function grantBeltsUpTo(maxStageNum) {
+    for (let s = 1; s <= maxStageNum; s++) {
+      if (!state.earnedBelts.includes(s)) {
+        state.earnedBelts.push(s);
+      }
+    }
+  }
+
   function completeSession() {
     const total = state.sessionWords.length;
     const accuracy = state.firstTryCorrectCount / total;
+    const totalStages = window.CURRICULUM.stages.length;
 
     if (state.currentMode === "vocab") {
       const deck = getVocabDeck();
@@ -219,6 +256,26 @@ window.SpellerEngine = (() => {
       };
     }
 
+    if (state.currentMode === "graduation") {
+      const passed = accuracy >= 0.8; // at least 5 of 6
+      if (passed) {
+        grantBeltsUpTo(totalStages);
+        state.unlockedStage = totalStages;
+        save();
+      }
+      return {
+        mode: "graduation",
+        stageNum: totalStages,
+        correct: state.firstTryCorrectCount,
+        total,
+        pct: Math.round(accuracy * 100),
+        passed,
+        nextStageExists: false,
+        belt: getBeltForStage(totalStages),
+        newlyEarnedBelt: passed ? getBeltForStage(totalStages) : null
+      };
+    }
+
     const stage = getStage();
     const threshold = state.currentMode === "challenge" ? 0.75 : stage.unlock_threshold;
     const passed = accuracy >= threshold;
@@ -228,9 +285,10 @@ window.SpellerEngine = (() => {
     let newlyEarnedBelt = null;
     if (passed) {
       if (!state.earnedBelts.includes(stage.stage)) {
-        state.earnedBelts.push(stage.stage);
         newlyEarnedBelt = getBeltForStage(stage.stage);
       }
+      // Award belts up through this mastered stage so skipping ahead fills prior belts
+      grantBeltsUpTo(stage.stage);
       if (nextStageExists && state.unlockedStage < nextStageNum) {
         state.unlockedStage = nextStageNum;
       }
@@ -255,6 +313,7 @@ window.SpellerEngine = (() => {
     state,
     getBeltForStage,
     getHighestBelt,
+    isGraduated,
     load,
     resetProgress,
     getStage,
@@ -263,6 +322,7 @@ window.SpellerEngine = (() => {
     selectStage,
     selectVocabDeck,
     startChallengeFor,
+    startGraduationChallenge,
     initWord,
     placeTileAt,
     clearSlot,

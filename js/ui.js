@@ -12,6 +12,7 @@ window.SpellerUI = (() => {
     ruleExamples: document.getElementById("ruleExamples"),
     challengeTitle: document.getElementById("challengeTitle"),
     challengeDesc: document.getElementById("challengeDesc"),
+    btnBeginChallenge: document.getElementById("btnBeginChallenge"),
     modeBadge: document.getElementById("modeBadge"),
     progressFill: document.getElementById("progressFill"),
     progressLabel: document.getElementById("progressLabel"),
@@ -28,7 +29,7 @@ window.SpellerUI = (() => {
   };
 
   let draggedGrapheme = null;
-  let pendingChallengeTarget = null;
+  let pendingChallengeTarget = null; // stage number, or "graduation"
 
   function showView(name) {
     AudioEngine.stopAll();
@@ -52,8 +53,9 @@ window.SpellerUI = (() => {
   }
 
   function renderStagePills() {
-    const { unlockedStage, currentStageNum, earnedBelts } = SpellerEngine.state;
+    const { unlockedStage, currentStageNum, currentMode, earnedBelts } = SpellerEngine.state;
     els.stagePills.innerHTML = "";
+
     CURRICULUM.stages.forEach(st => {
       const locked = st.stage > unlockedStage;
       const mastered = earnedBelts.includes(st.stage);
@@ -61,14 +63,14 @@ window.SpellerUI = (() => {
 
       const btn = document.createElement("button");
       btn.className = "stage-pill" +
-        (st.stage === currentStageNum ? " active" : "") +
+        (currentMode === "stage" && st.stage === currentStageNum ? " active" : "") +
         (locked ? " locked" : "");
 
       const dot = `<span class="belt-dot" style="background:${belt.color};border-color:${belt.border}"></span>`;
       const icon = mastered ? "✓ " : (locked ? "🔒 " : "");
-      btn.innerHTML = `${dot}${icon}Stage ${st.stage}`;
+      btn.innerHTML = `${dot}${icon}${st.stage}`;
       btn.title = locked
-        ? `Locked — click to take a quick skip-ahead quiz for ${belt.name}!`
+        ? `Locked — click to take the Stage ${st.stage - 1} skip-ahead test and jump straight to Stage ${st.stage}!`
         : `Stage ${st.stage}: ${st.title} (${belt.name})`;
 
       btn.onclick = () => {
@@ -76,14 +78,38 @@ window.SpellerUI = (() => {
           SpellerEngine.selectStage(st.stage);
           renderStagePills();
           openRuleCard(true);
-        } else if (st.stage === unlockedStage + 1) {
-          openChallengePrompt(st.stage);
         } else {
-          openChallengePrompt(unlockedStage + 1);
+          // Directly challenge the prerequisite for the clicked stage
+          openChallengePrompt(st.stage);
         }
       };
       els.stagePills.appendChild(btn);
     });
+
+    // Graduation / Dojo Exam Pill at the end of the 18 stages
+    const graduated = SpellerEngine.isGraduated();
+    const gradBtn = document.createElement("button");
+    gradBtn.className = "stage-pill" +
+      (currentMode === "graduation" || currentMode === "vocab" ? " active" : "") +
+      (!graduated ? " locked" : "");
+    gradBtn.innerHTML = graduated ? "🎓 Dojo" : "🔒 🎓 Dojo";
+    gradBtn.title = graduated
+      ? "Post-Graduation Vocabulary Dojo"
+      : "Take the 6-word Master Graduation Exam to unlock Master Gold Belt & the Dojo!";
+
+    gradBtn.onclick = () => {
+      if (graduated) {
+        const firstDeck = (CURRICULUM.vocabulary || [])[0];
+        if (firstDeck) {
+          SpellerEngine.selectVocabDeck(firstDeck.id);
+          renderStagePills();
+          startWord();
+        }
+      } else {
+        openGraduationPrompt();
+      }
+    };
+    els.stagePills.appendChild(gradBtn);
   }
 
   function openChallengePrompt(targetStageNum) {
@@ -92,8 +118,17 @@ window.SpellerUI = (() => {
     const prereqStage = SpellerEngine.getStage(prereqNum);
     const belt = SpellerEngine.getBeltForStage(prereqNum);
 
-    els.challengeTitle.textContent = `Skip Ahead to Stage ${targetStageNum}?`;
+    els.challengeTitle.textContent = `Jump Straight to Stage ${targetStageNum}?`;
     els.challengeDesc.innerHTML = `Prove you already know <strong>Stage ${prereqNum} (${prereqStage.title})</strong>! Spell <strong>4 quick words</strong> with at least 3 right on the first try to earn your <strong>${belt.name}</strong> and unlock Stage ${targetStageNum} immediately.`;
+    els.btnBeginChallenge.textContent = "Start 4-Word Skip Test ▶";
+    showView("challenge");
+  }
+
+  function openGraduationPrompt() {
+    pendingChallengeTarget = "graduation";
+    els.challengeTitle.textContent = "Master Gold Belt & Dojo Exam";
+    els.challengeDesc.innerHTML = `Ready to skip straight to the <strong>Post-Graduation Dojo</strong>? Spell <strong>6 advanced words</strong> (covering Bossy R, Vowel Teams, Diphthongs, Soft C/G, and Suffix Rules) with at least 5 right on the first try to earn your <strong>Master Gold Belt</strong>!`;
+    els.btnBeginChallenge.textContent = "Start 6-Word Graduation Exam ▶";
     showView("challenge");
   }
 
@@ -112,13 +147,19 @@ window.SpellerUI = (() => {
 
   function startWord() {
     SpellerEngine.initWord();
-    const { wordIndex, sessionWords, isChallengeMode, currentStageNum } = SpellerEngine.state;
+    const { wordIndex, sessionWords, currentMode, currentStageNum } = SpellerEngine.state;
 
     els.progressFill.style.width = `${(wordIndex / sessionWords.length) * 100}%`;
     els.progressLabel.textContent = `Word ${wordIndex + 1} / ${sessionWords.length}`;
 
-    if (isChallengeMode) {
-      els.modeBadge.textContent = `⚡ Stage ${currentStageNum} Skip Quiz`;
+    if (currentMode === "challenge") {
+      els.modeBadge.textContent = `⚡ Stage ${currentStageNum} Skip Test`;
+      els.modeBadge.classList.remove("hidden");
+    } else if (currentMode === "graduation") {
+      els.modeBadge.textContent = `🎓 Master Graduation Exam`;
+      els.modeBadge.classList.remove("hidden");
+    } else if (currentMode === "vocab") {
+      els.modeBadge.textContent = `🎓 Dojo Vocabulary`;
       els.modeBadge.classList.remove("hidden");
     } else {
       els.modeBadge.classList.add("hidden");
@@ -258,6 +299,16 @@ window.SpellerUI = (() => {
     renderBeltHeader();
     renderStagePills();
 
+    if (res.mode === "vocab") {
+      els.beltShowcase.classList.add("hidden");
+      els.summaryTitle.textContent = `${res.deckTitle} Complete! (${res.pct}%)`;
+      els.summaryText.innerHTML = `You spelled <strong>${res.correct} out of ${res.total}</strong> vocabulary words right on the first try!`;
+      els.btnNextStage.classList.add("hidden");
+      showView("summary");
+      AudioEngine.speak("Great job practicing your Dojo vocabulary words!", 0.95);
+      return;
+    }
+
     if (res.passed) {
       els.summaryTitle.textContent = res.newlyEarnedBelt
         ? `🥋 Promoted to ${res.belt.name}!`
@@ -274,17 +325,18 @@ window.SpellerUI = (() => {
       `;
       els.beltShowcase.classList.remove("hidden");
 
-      els.summaryText.innerHTML = res.isChallengeMode
-        ? `Challenge passed with <strong>${res.correct} out of ${res.total}</strong>! You earned your <strong>${res.belt.name}</strong> and unlocked Stage ${res.nextStageNum}!`
-        : `You spelled <strong>${res.correct} out of ${res.total}</strong> words right on the very first try!`;
+      if (res.mode === "graduation") {
+        els.summaryText.innerHTML = `Graduation Exam passed with <strong>${res.correct} out of ${res.total}</strong>! You earned your <strong>Master Gold Belt</strong> and unlocked the <strong>Post-Graduation Dojo</strong>!`;
+      } else if (res.mode === "challenge") {
+        els.summaryText.innerHTML = `Skip Test passed with <strong>${res.correct} out of ${res.total}</strong>! You earned your <strong>${res.belt.name}</strong> and unlocked Stage ${res.nextStageNum}!`;
+      } else {
+        els.summaryText.innerHTML = `You spelled <strong>${res.correct} out of ${res.total}</strong> words right on the very first try!`;
+      }
     } else {
       els.beltShowcase.classList.add("hidden");
-      els.summaryTitle.textContent = res.isChallengeMode
-        ? `Not Quite Yet (${res.pct}%)`
-        : `Stage ${res.stageNum} Practice (${res.pct}%)`;
-
-      els.summaryText.innerHTML = res.isChallengeMode
-        ? `You got <strong>${res.correct} out of ${res.total}</strong> on the first try. Review the Stage ${res.stageNum} rule card and practice a few words first!`
+      els.summaryTitle.textContent = `Not Quite Yet (${res.pct}%)`;
+      els.summaryText.innerHTML = res.mode === "graduation"
+        ? `You got <strong>${res.correct} out of ${res.total}</strong> on the Graduation Exam. Practice any stage rules you missed and try again!`
         : `You got <strong>${res.correct} out of ${res.total}</strong> on the first try. Score <strong>80%</strong> or higher to earn your <strong>${res.belt.name}</strong>!`;
     }
 
@@ -341,9 +393,13 @@ window.SpellerUI = (() => {
     document.getElementById("btnSpeakWord").onclick = () => AudioEngine.speakWord(SpellerEngine.getWord());
     document.getElementById("btnSpeakSentence").onclick = () => AudioEngine.speakSentence(SpellerEngine.getWord());
 
-    document.getElementById("btnBeginChallenge").onclick = () => {
+    els.btnBeginChallenge.onclick = () => {
       if (!pendingChallengeTarget) return;
-      SpellerEngine.startChallengeFor(pendingChallengeTarget);
+      if (pendingChallengeTarget === "graduation") {
+        SpellerEngine.startGraduationChallenge();
+      } else {
+        SpellerEngine.startChallengeFor(pendingChallengeTarget);
+      }
       renderStagePills();
       startWord();
     };
@@ -369,9 +425,17 @@ window.SpellerUI = (() => {
     };
 
     document.getElementById("btnRetryStage").onclick = () => {
-      SpellerEngine.selectStage(SpellerEngine.state.currentStageNum);
-      renderStagePills();
-      openRuleCard(true);
+      if (SpellerEngine.state.currentMode === "vocab") {
+        SpellerEngine.selectVocabDeck(SpellerEngine.state.currentVocabId);
+        startWord();
+      } else if (SpellerEngine.state.currentMode === "graduation") {
+        SpellerEngine.startGraduationChallenge();
+        startWord();
+      } else {
+        SpellerEngine.selectStage(SpellerEngine.state.currentStageNum);
+        renderStagePills();
+        openRuleCard(true);
+      }
     };
     els.btnNextStage.onclick = () => {
       SpellerEngine.selectStage(SpellerEngine.state.currentStageNum + 1);
