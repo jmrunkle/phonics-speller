@@ -9,12 +9,12 @@ window.CURRICULUM = {
       speech: "Use C before A, O, U, or a consonant, like cat or cup."
     },
     ck_after_short: {
-      display: "Listen right before /k/—it's a single short vowel, so use 'ck'!",
-      speech: "Listen right before the kuh sound. It is a single short vowel, so use C K!"
+      display: "Listen right before /k/ - it is a single short vowel, so use 'ck'!",
+      speech: "Listen right before {phoneme:k}. It is a single short vowel, so use C K!"
     },
     k_after_consonant: {
       display: "There is another consonant right before /k/, so use 'k' alone (not 'ck').",
-      speech: "There is another consonant right before the kuh sound, so use K alone, not C K."
+      speech: "There is another consonant right before {phoneme:k}, so use K alone, not C K."
     }
   },
   stages: [
@@ -22,7 +22,7 @@ window.CURRICULUM = {
       stage: 1,
       title: "Initial /k/: c vs. k",
       rule_display: "Both 'c' and 'k' can spell the /k/ sound at the start of a word. Use 'k' before e, i, or y. Use 'c' before a, o, u, or another consonant.",
-      rule_speech: "Both C and K can spell the kuh sound at the start of a word. Use K before E, I, or Y. Use C before A, O, U, or another consonant.",
+      rule_speech: "Both C and K can spell the {phoneme:k} sound at the start of a word. Use K before E, I, or Y. Use C before A, O, U, or another consonant.",
       examples: [
         { html: "<span>k</span>id", note: "before i" },
         { html: "<span>k</span>ept", note: "before e" },
@@ -100,7 +100,7 @@ window.CURRICULUM = {
       stage: 2,
       title: "Final /k/: ck vs. k",
       rule_display: "At the end of a short word, use 'ck' right after a single short vowel. Use 'k' alone if another consonant comes before the /k/ sound.",
-      rule_speech: "At the end of a short word, use C K right after a single short vowel. Use K alone if another consonant comes before the kuh sound.",
+      rule_speech: "At the end of a short word, use C K right after a single short vowel. Use K alone if another consonant comes before the {phoneme:k} sound.",
       examples: [
         { html: "du<span>ck</span>", note: "after short u" },
         { html: "sti<span>ck</span>", note: "after short i" },

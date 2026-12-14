@@ -1,18 +1,18 @@
 window.AudioEngine = (() => {
   let selectedVoice = null;
+  let activePlaybackId = 0;
 
-  // Phonetic approximations for TTS fallback (never single letter names)
   const PHONEME_FALLBACKS = {
     short_a: "ah",
     short_e: "eh",
     short_i: "ih",
     short_o: "aw",
     short_u: "uh",
-    k: "kuh",
-    t: "tuh",
-    d: "duh",
-    p: "puh",
-    b: "buh",
+    k: "k",
+    t: "t",
+    d: "d",
+    p: "p",
+    b: "b",
     l: "lll",
     r: "rrr",
     s: "sss",
@@ -49,35 +49,77 @@ window.AudioEngine = (() => {
     window.speechSynthesis.onvoiceschanged = pickBestVoice;
   }
 
-  function sanitizeForSpeech(text) {
-    // Convert any leftover "/k/" notation to spoken form just in case
-    return text.replace(/\/([a-z]+)\//gi, (_, sound) => PHONEME_FALLBACKS[sound.toLowerCase()] || sound);
+  function stopAll() {
+    activePlaybackId++;
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
   }
 
-  function speak(text, rate = 0.92) {
-    if (!("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
-    if (!selectedVoice) pickBestVoice();
+  function playTtsSegment(text, rate, playbackId) {
+    return new Promise((resolve) => {
+      if (!("speechSynthesis" in window) || !text.trim() || playbackId !== activePlaybackId) {
+        resolve();
+        return;
+      }
+      if (!selectedVoice) pickBestVoice();
 
-    const utter = new SpeechSynthesisUtterance(sanitizeForSpeech(text));
-    if (selectedVoice) utter.voice = selectedVoice;
-    utter.lang = "en-US";
-    utter.rate = rate;
-    window.speechSynthesis.speak(utter);
-  }
-
-  function speakPhoneme(slot) {
-    // 1. Try pre-recorded MP3 in audio/phonemes/<phoneme_id>.mp3 first
-    const audioPath = `audio/phonemes/${slot.phoneme_id}.mp3`;
-    const audio = new Audio(audioPath);
-    audio.play().catch(() => {
-      // 2. Fallback to clipped phonetic TTS approximation
-      const approx = PHONEME_FALLBACKS[slot.phoneme_id] || slot.grapheme;
-      speak(approx, 0.85);
+      const utter = new SpeechSynthesisUtterance(text.trim());
+      if (selectedVoice) utter.voice = selectedVoice;
+      utter.lang = "en-US";
+      utter.rate = rate;
+      utter.onend = () => resolve();
+      utter.onerror = () => resolve();
+      window.speechSynthesis.speak(utter);
     });
   }
 
+  function playPhonemeSegment(phonemeId, rate, playbackId) {
+    return new Promise((resolve) => {
+      if (playbackId !== activePlaybackId) {
+        resolve();
+        return;
+      }
+      const audio = new Audio(`audio/phonemes/${phonemeId}.mp3`);
+      audio.onended = () => resolve();
+      audio.onerror = () => {
+        const fallback = PHONEME_FALLBACKS[phonemeId] || phonemeId;
+        playTtsSegment(fallback, rate, playbackId).then(resolve);
+      };
+      audio.play().catch(() => {
+        const fallback = PHONEME_FALLBACKS[phonemeId] || phonemeId;
+        playTtsSegment(fallback, rate, playbackId).then(resolve);
+      });
+    });
+  }
+
+  // Parses strings containing "{phoneme:id}" tokens into sequential TTS + MP3 steps
+  async function speak(text, rate = 0.92) {
+    stopAll();
+    const playbackId = activePlaybackId;
+    const parts = text.split(/(\{phoneme:[a-z0-9_]+\})/gi);
+
+    for (const part of parts) {
+      if (playbackId !== activePlaybackId) break;
+      if (!part) continue;
+
+      const match = part.match(/^\{phoneme:([a-z0-9_]+)\}$/i);
+      if (match) {
+        await playPhonemeSegment(match[1], rate, playbackId);
+      } else {
+        await playTtsSegment(part, rate, playbackId);
+      }
+    }
+  }
+
+  function speakPhoneme(slot) {
+    stopAll();
+    const playbackId = activePlaybackId;
+    playPhonemeSegment(slot.phoneme_id, 0.85, playbackId);
+  }
+
   return {
+    stopAll,
     speak,
     speakWord(wordObj) {
       speak(wordObj.word, 0.86);
