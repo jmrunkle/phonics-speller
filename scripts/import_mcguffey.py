@@ -279,7 +279,7 @@ def extract_page_with_gemini(client: genai.Client, png_bytes: bytes, page_num: i
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
             response_schema=PageExtraction,
-            thinking_config=types.ThinkingConfig(thinking_level="MINIMAL"),
+            thinking_config=types.ThinkingConfig(thinking_level="LOW"),
             temperature=0.1,
         ),
     )
