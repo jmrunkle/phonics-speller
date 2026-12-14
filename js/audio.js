@@ -1,6 +1,8 @@
 window.AudioEngine = (() => {
+  const VOICE_STORAGE_KEY = "phonics_speller_voice";
   let selectedVoice = null;
   let activePlaybackId = 0;
+  let voicesReadyCallback = null;
 
   const PHONEME_FALLBACKS = {
     short_a: "ah",
@@ -21,11 +23,29 @@ window.AudioEngine = (() => {
     m: "mmm"
   };
 
+  function getEnglishVoices() {
+    if (!("speechSynthesis" in window)) return [];
+    const all = window.speechSynthesis.getVoices();
+    const en = all.filter(v => /^en[-_]/i.test(v.lang));
+    return en.length ? en : all;
+  }
+
   function pickBestVoice() {
-    if (!("speechSynthesis" in window)) return;
-    const voices = window.speechSynthesis.getVoices();
+    const voices = getEnglishVoices();
     if (!voices.length) return;
 
+    // 1. Check if the user previously picked a specific voice
+    const savedURI = localStorage.getItem(VOICE_STORAGE_KEY);
+    if (savedURI) {
+      const savedMatch = voices.find(v => v.voiceURI === savedURI);
+      if (savedMatch) {
+        selectedVoice = savedMatch;
+        if (voicesReadyCallback) voicesReadyCallback(voices, selectedVoice);
+        return;
+      }
+    }
+
+    // 2. Otherwise auto-select the highest-quality natural voice
     const preferredPatterns = [
       /Google US English/i,
       /Microsoft Aria.*Natural/i,
@@ -41,6 +61,27 @@ window.AudioEngine = (() => {
         selectedVoice = match;
         break;
       }
+    }
+
+    if (!selectedVoice) selectedVoice = voices[0];
+    if (voicesReadyCallback) voicesReadyCallback(voices, selectedVoice);
+  }
+
+  function setVoice(voiceURI) {
+    const voices = getEnglishVoices();
+    const match = voices.find(v => v.voiceURI === voiceURI);
+    if (match) {
+      selectedVoice = match;
+      localStorage.setItem(VOICE_STORAGE_KEY, match.voiceURI);
+    }
+  }
+
+  function onVoicesReady(cb) {
+    voicesReadyCallback = cb;
+    const voices = getEnglishVoices();
+    if (voices.length) {
+      if (!selectedVoice) pickBestVoice();
+      else cb(voices, selectedVoice);
     }
   }
 
@@ -93,7 +134,6 @@ window.AudioEngine = (() => {
     });
   }
 
-  // Parses strings containing "{phoneme:id}" tokens into sequential TTS + MP3 steps
   async function speak(text, rate = 0.92) {
     stopAll();
     const playbackId = activePlaybackId;
@@ -127,6 +167,8 @@ window.AudioEngine = (() => {
     speakSentence(wordObj) {
       speak(`${wordObj.word}. ${wordObj.sentence}`, 0.94);
     },
-    speakPhoneme
+    speakPhoneme,
+    setVoice,
+    onVoicesReady
   };
 })();

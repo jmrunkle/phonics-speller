@@ -230,8 +230,40 @@ window.SpellerUI = (() => {
     );
   }
 
+  function setupVoiceSelector() {
+    const select = document.getElementById("voiceSelect");
+    const testBtn = document.getElementById("btnTestVoice");
+    if (!select) return;
+
+    AudioEngine.onVoicesReady((voices, activeVoice) => {
+      select.innerHTML = "";
+      voices.forEach(v => {
+        const opt = document.createElement("option");
+        opt.value = v.voiceURI;
+        // Strip verbose "Microsoft ... Online (Natural) - English (United States)" clutter
+        opt.textContent = v.name.replace(/\s*-\s*English.*$/i, "").replace(/Online \(Natural\)/i, "(Natural)");
+        if (activeVoice && v.voiceURI === activeVoice.voiceURI) {
+          opt.selected = true;
+        }
+        select.appendChild(opt);
+      });
+    });
+
+    select.onchange = () => {
+      AudioEngine.setVoice(select.value);
+      AudioEngine.speak("Hello! Let's practice spelling together.", 0.94);
+    };
+
+    if (testBtn) {
+      testBtn.onclick = () => {
+        AudioEngine.speak("Hello! Let's practice spelling together.", 0.94);
+      };
+    }
+  }
+
   function init() {
     SpellerEngine.load();
+    setupVoiceSelector();
     renderStagePills();
     openRuleCard(false);
 
