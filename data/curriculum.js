@@ -502,44 +502,52 @@ window.CURRICULUM = {
       words: [
         { word: "cake", sentence: "We lit seven candles on the birthday cake.", slots: [
           { phoneme_id: "k", label: "/k/", grapheme: "c", distractors: ["k"], hint_key: "c_before_aou" },
-          { phoneme_id: "long_a", label: "/ā/", grapheme: "a-e", distractors: ["a"], hint_key: "vce_long_vowel" },
-          { phoneme_id: "k", label: "/k/", grapheme: "k", distractors: ["ck"], hint_key: "vce_k_not_ck" }
+          { phoneme_id: "long_a", label: "/ā/", grapheme: "a", distractors: ["e", "o"], hint_key: "vce_long_vowel" },
+          { phoneme_id: "k", label: "/k/", grapheme: "k", distractors: ["ck"], hint_key: "vce_k_not_ck" },
+          { phoneme_id: null, label: "silent", silent: true, magic_e_target: 1, grapheme: "e", distractors: [], hint_key: "vce_long_vowel" }
         ]},
         { word: "bike", sentence: "She rode her red bike down the driveway.", slots: [
           { phoneme_id: "b", label: "/b/", grapheme: "b", distractors: ["d"] },
-          { phoneme_id: "long_i", label: "/ī/", grapheme: "i-e", distractors: ["i"], hint_key: "vce_long_vowel" },
-          { phoneme_id: "k", label: "/k/", grapheme: "k", distractors: ["ck"], hint_key: "vce_k_not_ck" }
+          { phoneme_id: "long_i", label: "/ī/", grapheme: "i", distractors: ["e", "a"], hint_key: "vce_long_vowel" },
+          { phoneme_id: "k", label: "/k/", grapheme: "k", distractors: ["ck"], hint_key: "vce_k_not_ck" },
+          { phoneme_id: null, label: "silent", silent: true, magic_e_target: 1, grapheme: "e", distractors: [], hint_key: "vce_long_vowel" }
         ]},
         { word: "home", sentence: "After the park, we walked straight home.", slots: [
           { phoneme_id: "h", label: "/h/", grapheme: "h", distractors: ["w"] },
-          { phoneme_id: "long_o", label: "/ō/", grapheme: "o-e", distractors: ["o"], hint_key: "vce_long_vowel" },
-          { phoneme_id: "m", label: "/m/", grapheme: "m", distractors: ["n"] }
+          { phoneme_id: "long_o", label: "/ō/", grapheme: "o", distractors: ["u", "a"], hint_key: "vce_long_vowel" },
+          { phoneme_id: "m", label: "/m/", grapheme: "m", distractors: ["n"] },
+          { phoneme_id: null, label: "silent", silent: true, magic_e_target: 1, grapheme: "e", distractors: [], hint_key: "vce_long_vowel" }
         ]},
         { word: "flute", sentence: "The silver flute plays high, clear notes.", slots: [
           { phoneme_id: "f", label: "/f/", grapheme: "f", distractors: ["v"] },
           { phoneme_id: "l", label: "/l/", grapheme: "l", distractors: ["r"] },
-          { phoneme_id: "long_u", label: "/ū/", grapheme: "u-e", distractors: ["u"], hint_key: "vce_long_vowel" },
-          { phoneme_id: "t", label: "/t/", grapheme: "t", distractors: ["d"] }
+          { phoneme_id: "long_u", label: "/ū/", grapheme: "u", distractors: ["o", "a"], hint_key: "vce_long_vowel" },
+          { phoneme_id: "t", label: "/t/", grapheme: "t", distractors: ["d"] },
+          { phoneme_id: null, label: "silent", silent: true, magic_e_target: 2, grapheme: "e", distractors: [], hint_key: "vce_long_vowel" }
         ]},
         { word: "kite", sentence: "A breezy afternoon is perfect for flying a kite.", slots: [
           { phoneme_id: "k", label: "/k/", grapheme: "k", distractors: ["c"], hint_key: "k_before_eiy" },
-          { phoneme_id: "long_i", label: "/ī/", grapheme: "i-e", distractors: ["i"], hint_key: "vce_long_vowel" },
-          { phoneme_id: "t", label: "/t/", grapheme: "t", distractors: ["d"] }
+          { phoneme_id: "long_i", label: "/ī/", grapheme: "i", distractors: ["e", "a"], hint_key: "vce_long_vowel" },
+          { phoneme_id: "t", label: "/t/", grapheme: "t", distractors: ["d"] },
+          { phoneme_id: null, label: "silent", silent: true, magic_e_target: 1, grapheme: "e", distractors: [], hint_key: "vce_long_vowel" }
         ]},
         { word: "rope", sentence: "Tie the boat tightly with a thick rope.", slots: [
           { phoneme_id: "r", label: "/r/", grapheme: "r", distractors: ["l"] },
-          { phoneme_id: "long_o", label: "/ō/", grapheme: "o-e", distractors: ["o"], hint_key: "vce_long_vowel" },
-          { phoneme_id: "p", label: "/p/", grapheme: "p", distractors: ["b"] }
+          { phoneme_id: "long_o", label: "/ō/", grapheme: "o", distractors: ["u", "a"], hint_key: "vce_long_vowel" },
+          { phoneme_id: "p", label: "/p/", grapheme: "p", distractors: ["b"] },
+          { phoneme_id: null, label: "silent", silent: true, magic_e_target: 1, grapheme: "e", distractors: [], hint_key: "vce_long_vowel" }
         ]},
         { word: "gate", sentence: "Close the backyard gate so the puppy stays safe.", slots: [
           { phoneme_id: "g", label: "/g/", grapheme: "g", distractors: ["j"] },
-          { phoneme_id: "long_a", label: "/ā/", grapheme: "a-e", distractors: ["a"], hint_key: "vce_long_vowel" },
-          { phoneme_id: "t", label: "/t/", grapheme: "t", distractors: ["d"] }
+          { phoneme_id: "long_a", label: "/ā/", grapheme: "a", distractors: ["e", "o"], hint_key: "vce_long_vowel" },
+          { phoneme_id: "t", label: "/t/", grapheme: "t", distractors: ["d"] },
+          { phoneme_id: null, label: "silent", silent: true, magic_e_target: 1, grapheme: "e", distractors: [], hint_key: "vce_long_vowel" }
         ]},
         { word: "tune", sentence: "She hummed a cheerful tune while painting.", slots: [
           { phoneme_id: "t", label: "/t/", grapheme: "t", distractors: ["d"] },
-          { phoneme_id: "long_u", label: "/ū/", grapheme: "u-e", distractors: ["u"], hint_key: "vce_long_vowel" },
-          { phoneme_id: "n", label: "/n/", grapheme: "n", distractors: ["m"] }
+          { phoneme_id: "long_u", label: "/ū/", grapheme: "u", distractors: ["o", "a"], hint_key: "vce_long_vowel" },
+          { phoneme_id: "n", label: "/n/", grapheme: "n", distractors: ["m"] },
+          { phoneme_id: null, label: "silent", silent: true, magic_e_target: 1, grapheme: "e", distractors: [], hint_key: "vce_long_vowel" }
         ]}
       ]
     },

@@ -286,6 +286,10 @@ window.SpellerUI = (() => {
     const wordObj = SpellerEngine.getWord();
     const { userSlots, activeSlotIdx, wordSolved, tilePool } = SpellerEngine.state;
 
+    // Clear any existing Magic-E arc before re-rendering
+    const oldArc = document.querySelector(".magic-e-arc");
+    if (oldArc) oldArc.remove();
+
     els.elkoninRow.innerHTML = "";
     wordObj.slots.forEach((slot, idx) => {
       const col = document.createElement("div");
@@ -299,6 +303,7 @@ window.SpellerUI = (() => {
       if (!wordSolved && idx === activeSlotIdx) box.classList.add("active-cursor");
       if (errorIndices.includes(idx)) box.classList.add("error");
       if (wordSolved) box.classList.add("correct");
+      if (slot.silent) box.classList.add("silent-box");
       box.textContent = val || "";
 
       box.onclick = () => {
@@ -323,15 +328,37 @@ window.SpellerUI = (() => {
         if (g) handleDrop(g, idx);
       };
 
-      const earBtn = document.createElement("button");
-      earBtn.className = "phoneme-ear";
-      earBtn.textContent = `👂 ${slot.label}`;
-      earBtn.onclick = () => AudioEngine.speakPhoneme(slot);
-
       col.appendChild(box);
-      col.appendChild(earBtn);
+
+      if (slot.silent || !slot.phoneme_id) {
+        const silentTag = document.createElement("div");
+        silentTag.className = "silent-pill";
+        silentTag.textContent = "🔇 silent";
+        silentTag.title = "Silent letter — makes no sound of its own";
+        col.appendChild(silentTag);
+      } else {
+        const earBtn = document.createElement("button");
+        earBtn.className = "phoneme-ear";
+        earBtn.textContent = `👂 ${slot.label}`;
+        earBtn.onclick = () => AudioEngine.speakPhoneme(slot);
+        col.appendChild(earBtn);
+      }
+
       els.elkoninRow.appendChild(col);
     });
+
+    // Render Magic-E jump cue underneath if this word has a VCe silent-e slot
+    const magicSlotIdx = wordObj.slots.findIndex(s => typeof s.magic_e_target === "number");
+    if (magicSlotIdx !== -1) {
+      const targetIdx = wordObj.slots[magicSlotIdx].magic_e_target;
+      const cols = els.elkoninRow.querySelectorAll(".slot-col");
+      if (cols[targetIdx] && cols[magicSlotIdx]) {
+        const arc = document.createElement("div");
+        arc.className = "magic-e-arc";
+        arc.innerHTML = `<span>✨ Magic E jumps back to make the vowel long</span>`;
+        els.elkoninRow.after(arc);
+      }
+    }
 
     els.tileTray.innerHTML = "";
     tilePool.forEach(grapheme => {

@@ -176,13 +176,18 @@ def infer_hint_key(word: str, grapheme: str, idx: int, all_graphemes: list[str])
     return None
 
 
-def split_word_to_graphemes(word: str) -> list[str]:
+def split_word_to_graphemes(word: str) -> list[tuple[str, bool]]:
+    """
+    Returns list of (grapheme, is_silent) tuples in strict left-to-right order.
+    Example: 'rebate' -> [('r', False), ('e', False), ('b', False), ('a', False), ('t', False), ('e', True)]
+    """
+    # Handle final silent-e VCe (e.g. cake, rebate, alone)
     if len(word) >= 4 and word.endswith("e") and word[-2] not in "aeiouy" and word[-3] in "aeiou":
         if not word.endswith(("ve", "ce", "ge", "le")):
             stem = word[:-3]
-            vowel_e = f"{word[-3]}-e"
+            vowel = word[-3]
             last_c = word[-2]
-            return split_word_to_graphemes(stem) + [vowel_e, last_c]
+            return split_word_to_graphemes(stem) + [(vowel, False), (last_c, False), ("e", True)]
 
     out = []
     i = 0
@@ -193,10 +198,10 @@ def split_word_to_graphemes(word: str) -> list[str]:
                 matched = g
                 break
         if matched:
-            out.append(matched)
+            out.append((matched, False))
             i += len(matched)
         else:
-            out.append(word[i])
+            out.append((word[i], False))
             i += 1
     return out
 
@@ -211,24 +216,48 @@ def build_word_entry(word: str, sentence: str) -> dict | None:
         return None
 
     arpabet = phones_list[0].split()
-    graphemes = split_word_to_graphemes(clean)
-    if len(graphemes) != len(arpabet):
+    grapheme_pairs = split_word_to_graphemes(clean)
+    sound_graphemes = [g for g, is_silent in grapheme_pairs if not is_silent]
+
+    if len(sound_graphemes) != len(arpabet):
         return None
 
     slots = []
-    for idx, (g, arp) in enumerate(zip(graphemes, arpabet)):
+    arp_idx = 0
+    all_g = [g for g, _ in grapheme_pairs]
+
+    for idx, (g, is_silent) in enumerate(grapheme_pairs):
+        if is_silent:
+            slots.append({
+                "phoneme_id": None,
+                "label": "silent",
+                "silent": True,
+                "magic_e_target": idx - 2,  # points back over the consonant to the long vowel
+                "grapheme": g,
+                "distractors": [],
+                "hint_key": "vce_long_vowel",
+            })
+            continue
+
+        arp = arpabet[arp_idx]
+        arp_idx += 1
         key = arp if arp in ARPABET_TO_PHONEME else re.sub(r"\d", "", arp)
         if key not in ARPABET_TO_PHONEME:
             return None
+
         phoneme_id, label = ARPABET_TO_PHONEME[key]
-        base_g = g.replace("-e", "")
+        # Give VCe vowel tiles realistic vowel distractors (e.g., a -> [e, o])
+        distractors = DISTRACTOR_MAP.get(g, [])
+        hint_key = infer_hint_key(clean, g, idx, all_g)
+        if idx == len(grapheme_pairs) - 3 and grapheme_pairs[-1][1]:
+            hint_key = "vce_long_vowel"
+
         slot = {
             "phoneme_id": phoneme_id,
             "label": label,
             "grapheme": g,
-            "distractors": DISTRACTOR_MAP.get(g, DISTRACTOR_MAP.get(base_g, [])),
+            "distractors": distractors,
         }
-        hint_key = infer_hint_key(clean, g, idx, graphemes)
         if hint_key:
             slot["hint_key"] = hint_key
         slots.append(slot)
