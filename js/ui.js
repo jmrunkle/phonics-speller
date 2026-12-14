@@ -246,21 +246,30 @@ window.SpellerUI = (() => {
   function startWord() {
     SpellerEngine.initWord();
     const { wordIndex, sessionWords, currentMode, currentStageNum } = SpellerEngine.state;
+    const btnShowRule = document.getElementById("btnShowRule");
 
     els.progressFill.style.width = `${(wordIndex / sessionWords.length) * 100}%`;
     els.progressLabel.textContent = `Word ${wordIndex + 1} / ${sessionWords.length}`;
 
     if (currentMode === "challenge") {
+      btnShowRule.classList.add("hidden");
       els.modeBadge.textContent = `⚡ Stage ${currentStageNum} Skip Test`;
       els.modeBadge.classList.remove("hidden");
     } else if (currentMode === "graduation") {
+      btnShowRule.classList.add("hidden");
       els.modeBadge.textContent = `🎓 Master Graduation Exam`;
       els.modeBadge.classList.remove("hidden");
     } else if (currentMode === "vocab") {
+      btnShowRule.textContent = "← Lessons";
+      btnShowRule.title = "Back to Dojo Lesson Picker";
+      btnShowRule.classList.remove("hidden");
       const deck = SpellerEngine.getVocabDeck();
       els.modeBadge.textContent = `🎓 ${deck ? deck.title : "Dojo"}`;
       els.modeBadge.classList.remove("hidden");
     } else {
+      btnShowRule.textContent = "❓ Rule";
+      btnShowRule.title = "Review this stage's spelling rule";
+      btnShowRule.classList.remove("hidden");
       els.modeBadge.classList.add("hidden");
     }
 
@@ -287,8 +296,11 @@ window.SpellerUI = (() => {
     const { userSlots, activeSlotIdx, wordSolved, tilePool } = SpellerEngine.state;
 
     // Clear any existing Magic-E arc before re-rendering
-    const oldArc = document.querySelector(".magic-e-arc");
+    const oldArc = document.querySelector(".magic-e-bridge");
     if (oldArc) oldArc.remove();
+
+    const magicSlotIdx = wordObj.slots.findIndex(s => typeof s.magic_e_target === "number");
+    const magicTargetIdx = magicSlotIdx !== -1 ? wordObj.slots[magicSlotIdx].magic_e_target : -1;
 
     els.elkoninRow.innerHTML = "";
     wordObj.slots.forEach((slot, idx) => {
@@ -304,6 +316,7 @@ window.SpellerUI = (() => {
       if (errorIndices.includes(idx)) box.classList.add("error");
       if (wordSolved) box.classList.add("correct");
       if (slot.silent) box.classList.add("silent-box");
+      if (idx === magicSlotIdx || idx === magicTargetIdx) box.classList.add("magic-e-linked");
       box.textContent = val || "";
 
       box.onclick = () => {
@@ -347,17 +360,45 @@ window.SpellerUI = (() => {
       els.elkoninRow.appendChild(col);
     });
 
-    // Render Magic-E jump cue underneath if this word has a VCe silent-e slot
-    const magicSlotIdx = wordObj.slots.findIndex(s => typeof s.magic_e_target === "number");
-    if (magicSlotIdx !== -1) {
-      const targetIdx = wordObj.slots[magicSlotIdx].magic_e_target;
-      const cols = els.elkoninRow.querySelectorAll(".slot-col");
-      if (cols[targetIdx] && cols[magicSlotIdx]) {
-        const arc = document.createElement("div");
-        arc.className = "magic-e-arc";
-        arc.innerHTML = `<span>✨ Magic E jumps back to make the vowel long</span>`;
-        els.elkoninRow.after(arc);
-      }
+    // Draw a precise SVG curved arrow directly from the silent-e box back to its partner vowel box
+    if (magicSlotIdx !== -1 && magicTargetIdx !== -1) {
+      const bridge = document.createElement("div");
+      bridge.className = "magic-e-bridge";
+      els.elkoninRow.after(bridge);
+
+      requestAnimationFrame(() => {
+        const cols = els.elkoninRow.querySelectorAll(".slot-col");
+        const vowelCol = cols[magicTargetIdx];
+        const silentCol = cols[magicSlotIdx];
+        if (!vowelCol || !silentCol) return;
+
+        const bridgeRect = bridge.getBoundingClientRect();
+        const vRect = vowelCol.getBoundingClientRect();
+        const sRect = silentCol.getBoundingClientRect();
+
+        const startX = sRect.left + sRect.width / 2 - bridgeRect.left;
+        const endX = vRect.left + vRect.width / 2 - bridgeRect.left;
+        const midX = (startX + endX) / 2;
+
+        bridge.innerHTML = `
+          <svg width="100%" height="44" style="overflow:visible;display:block;">
+            <defs>
+              <marker id="magicArrow" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto">
+                <path d="M 0 1 L 7 4 L 0 7 z" fill="#7c3aed" />
+              </marker>
+            </defs>
+            <path d="M ${startX} 4 Q ${midX} 36 ${endX} 8"
+                  fill="none"
+                  stroke="#7c3aed"
+                  stroke-width="2.5"
+                  stroke-dasharray="5,4"
+                  marker-end="url(#magicArrow)" />
+            <text x="${midX}" y="41" text-anchor="middle" fill="#6d28d9" font-size="12" font-weight="700">
+              ✨ Magic E makes it long
+            </text>
+          </svg>
+        `;
+      });
     }
 
     els.tileTray.innerHTML = "";
