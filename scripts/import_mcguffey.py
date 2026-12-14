@@ -11,17 +11,15 @@ from google import genai
 from google.genai import types
 from pydantic import BaseModel
 
-# Load API key and model from local config.py if present, else environment variable
 try:
     import config  # type: ignore
     API_KEY = getattr(config, "GEMINI_API_KEY", None) or os.environ.get("GEMINI_API_KEY")
-    MODEL_ID = getattr(config, "GEMINI_MODEL_ID", None) or os.environ.get("GEMINI_MODEL_ID")
+    MODEL_ID = getattr(config, "GEMINI_MODEL_ID", "gemini-3.8-flash")
 except ImportError:
     API_KEY = os.environ.get("GEMINI_API_KEY")
-    MODEL_ID = os.environ.get("GEMINI_MODEL_ID")
+    MODEL_ID = "gemini-3.8-flash"
 
 
-# --- Structured Output Schema for Gemini Vision ---
 class ExtractedWord(BaseModel):
     word: str
     sentence: str
@@ -38,7 +36,6 @@ class PageExtraction(BaseModel):
     lessons: list[ExtractedLesson]
 
 
-# --- Deterministic Phoneme & 18-Rule Mapping ---
 ARPABET_TO_PHONEME = {
     "AA": ("short_o", "/ŏ/"),
     "AE": ("short_a", "/ă/"),
@@ -112,11 +109,11 @@ EXTRACTION_PROMPT = """
 You are digitizing a page from McGuffey's Eclectic Spelling Book (1879 Revised Edition).
 Look carefully at the page image and extract every numbered Lesson shown on this page:
 1. Reconstruct each spelling word as a standard modern English word:
-   - Join syllables that are separated by spaces or stress marks (e.g. "be rāte'" -> "berate", "a lōnɇ'" -> "alone", "de fāçɇ'" -> "deface", "con fīdɇ'" -> "confide").
+   - Join syllables separated by spaces or stress marks (e.g. "be rāte'" -> "berate", "a lōnɇ'" -> "alone", "de fāçɇ'" -> "deface").
    - Include canceled/slashed silent letters (such as slashed final 'e' or silent 'b'/'k'/'w').
-   - Strip all diacritical marks (macrons, breves, cedillas, dots) and accent marks.
-2. If a lesson is purely dictation sentences, homophone definitions, abbreviations, or punctuation rules rather than a word list, set is_prose_or_dictation = true and leave words empty.
-3. For each extracted word, write one clear, wholesome, age-appropriate sentence (for a 7-year-old 2nd grader) using that exact word.
+   - Strip all diacritical marks and accent marks.
+2. If a lesson is purely dictation sentences, homophone definitions, abbreviations, or punctuation/capitalization rules (such as Lesson 248), set is_prose_or_dictation = true and leave words empty.
+3. For each extracted word, write one short, clear, wholesome sentence (for a 7-year-old 2nd grader) using that exact word.
 """
 
 
@@ -180,7 +177,6 @@ def infer_hint_key(word: str, grapheme: str, idx: int, all_graphemes: list[str])
 
 
 def split_word_to_graphemes(word: str) -> list[str]:
-    # Handle VCe at end of word (e.g. abate -> a, b, a-e, t; alone -> a, l, o-e, n)
     if len(word) >= 4 and word.endswith("e") and word[-2] not in "aeiouy" and word[-3] in "aeiou":
         if not word.endswith(("ve", "ce", "ge", "le")):
             stem = word[:-3]
@@ -216,9 +212,6 @@ def build_word_entry(word: str, sentence: str) -> dict | None:
 
     arpabet = phones_list[0].split()
     graphemes = split_word_to_graphemes(clean)
-
-    # Fallback: if grapheme count doesn't match phoneme count (e.g. multi-syllable silent letters),
-    # align per-letter/digraph gracefully or skip if wildly mismatched
     if len(graphemes) != len(arpabet):
         return None
 
@@ -257,6 +250,7 @@ def extract_page_with_gemini(client: genai.Client, png_bytes: bytes, page_num: i
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
             response_schema=PageExtraction,
+            thinking_config=types.ThinkingConfig(thinking_level="MINIMAL"),
             temperature=0.1,
         ),
     )
@@ -266,19 +260,20 @@ def extract_page_with_gemini(client: genai.Client, png_bytes: bytes, page_num: i
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Extract McGuffey Spelling lessons via Gemini Vision.")
+    parser = argparse.ArgumentParser(description="Extract McGuffey lessons into sharded JS chunks.")
     parser.add_argument("pdf", help="Path to MCGUFFEY-SPELLING.pdf")
-    parser.add_argument("--pages", default="17-60", help="1-indexed PDF page range (e.g., 17-35 or 17-148)")
+    parser.add_argument("--pages", default="17-55", help="1-indexed PDF page range (e.g., 17-55 or 17-147)")
     parser.add_argument("--cache", default="scripts/mcguffey_cache.json", help="Cache file for extracted lessons")
-    parser.add_argument("--out", default="data/mcguffey_vocab.js", help="Output JS file")
+    parser.add_argument("--out-dir", default="data/mcguffey", help="Output directory for index.js & chunks")
+    parser.add_argument("--chunk-size", type=int, default=25, help="Lessons per JS chunk (default: 25)")
+    parser.add_argument("--max-lesson", type=int, default=247, help="Highest lesson number to include (default: 247)")
     parser.add_argument("--workers", type=int, default=4, help="Parallel Gemini Vision requests")
     args = parser.parse_args()
 
     if not API_KEY:
         raise RuntimeError("Missing GEMINI_API_KEY in config.py or environment variables.")
-    if not MODEL_ID:
-        raise RuntimeError("Missing GEMINI_MODEL_ID in config.py or environment variable")
 
+    print(f"Using model: {MODEL_ID}")
     client = genai.Client(api_key=API_KEY)
     cache_path = Path(args.cache)
     cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {}
@@ -289,9 +284,14 @@ def main():
 
     pages_to_fetch = []
     for p in range(start_p, end_p + 1):
-        if str(p) not in cache:
-            pix = doc[p - 1].get_pixmap(dpi=180)
-            pages_to_fetch.append((p, pix.tobytes("png")))
+        if str(p) in cache:
+            continue
+        page = doc[p - 1]
+        if len(page.get_text("text").strip()) < 25:
+            cache[str(p)] = []
+            continue
+        pix = page.get_pixmap(dpi=180)
+        pages_to_fetch.append((p, pix.tobytes("png")))
 
     if pages_to_fetch:
         print(f"Running Gemini Vision OCR on {len(pages_to_fetch)} uncached pages...")
@@ -305,13 +305,12 @@ def main():
                 cache[str(p)] = fut.result()
                 cache_path.write_text(json.dumps(cache, indent=2), encoding="utf-8")
 
-    # Merge lessons across pages (some lessons span two pages)
     merged_lessons: dict[int, dict] = {}
     for p_str in sorted(cache.keys(), key=int):
         for lesson in cache[p_str]:
-            if lesson.get("is_prose_or_dictation"):
-                continue
             num = lesson["lesson_number"]
+            if lesson.get("is_prose_or_dictation") or num > args.max_lesson:
+                continue
             bucket = merged_lessons.setdefault(num, {
                 "subtitle": lesson.get("subtitle") or f"McGuffey Lesson {num}",
                 "words": [],
@@ -323,33 +322,53 @@ def main():
                     bucket["seen"].add(entry["word"])
                     bucket["words"].append(entry)
 
-    # Split each lesson into Part A and Part B halves
-    decks = []
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for old_file in out_dir.glob("chunk_*.*"):
+        old_file.unlink()
+    if (out_dir / "index.json").exists():
+        (out_dir / "index.json").unlink()
+
+    manifest = []
+    chunk_buckets: dict[str, dict] = {}
+
     for l_num in sorted(merged_lessons.keys()):
         info = merged_lessons[l_num]
         words = info["words"]
         if len(words) < 4:
             continue
+
+        chunk_start = ((l_num - 1) // args.chunk_size) * args.chunk_size + 1
+        chunk_end = chunk_start + args.chunk_size - 1
+        chunk_file = f"chunk_{chunk_start:03d}_{chunk_end:03d}.js"
+        chunk_data = chunk_buckets.setdefault(chunk_file, {})
+
         mid = len(words) // 2
         for half_label, subset in [("Part A", words[:mid]), ("Part B", words[mid:])]:
             if not subset:
                 continue
-            decks.append({
-                "id": f"mcguffey_{l_num:03d}_{half_label[-1].lower()}",
+            deck_id = f"mcguffey_{l_num:03d}_{half_label[-1].lower()}"
+            chunk_data[deck_id] = subset
+            manifest.append({
+                "id": deck_id,
                 "title": f"Lesson {l_num} ({half_label})",
                 "description": info["subtitle"],
-                "words": subset,
+                "wordCount": len(subset),
+                "chunk": chunk_file,
             })
 
-    out_path = Path(args.out)
-    js_payload = (
-        "// Auto-generated from McGuffey's Eclectic Spelling Book via Gemini Vision\n"
-        "window.CURRICULUM.vocabulary = (window.CURRICULUM.vocabulary || []).concat(\n"
-        + json.dumps(decks, indent=2)
-        + "\n);\n"
-    )
-    out_path.write_text(js_payload, encoding="utf-8")
-    print(f"\nExported {len(decks)} half-lesson decks ({sum(len(d['words']) for d in decks)} words) to {out_path}!")
+    for chunk_file, data in chunk_buckets.items():
+        js_chunk = (
+            f"window.MCGUFFEY_CHUNKS = window.MCGUFFEY_CHUNKS || {{}};\n"
+            f"window.MCGUFFEY_CHUNKS[{json.dumps(chunk_file)}] = {json.dumps(data, separators=(',', ':'))};\n"
+        )
+        (out_dir / chunk_file).write_text(js_chunk, encoding="utf-8")
+
+    js_index = f"window.MCGUFFEY_INDEX = {json.dumps(manifest, separators=(',', ':'))};\n"
+    (out_dir / "index.js").write_text(js_index, encoding="utf-8")
+
+    total_words = sum(m["wordCount"] for m in manifest)
+    print(f"\nExported {len(manifest)} half-lesson decks ({total_words} words) across {len(chunk_buckets)} JS chunks in {out_dir}/!")
 
 
 if __name__ == "__main__":

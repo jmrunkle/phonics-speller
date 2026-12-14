@@ -32,30 +32,50 @@ window.SpellerUI = (() => {
   };
 
   let draggedGrapheme = null;
-  let pendingChallengeTarget = null; // stage number, or "graduation"
-  let mcguffeyLoaded = false;
-  let mcguffeyLoadingPromise = null;
+  let pendingChallengeTarget = null;
+  const loadedScriptPromises = {};
 
-  function ensureMcguffeyLoaded() {
-    if (mcguffeyLoaded) return Promise.resolve();
-    if (mcguffeyLoadingPromise) return mcguffeyLoadingPromise;
-
-    mcguffeyLoadingPromise = new Promise((resolve) => {
+  function loadScriptOnce(src) {
+    if (loadedScriptPromises[src]) return loadedScriptPromises[src];
+    loadedScriptPromises[src] = new Promise((resolve) => {
       const script = document.createElement("script");
-      script.src = "data/mcguffey_vocab.js";
-      script.onload = () => {
-        mcguffeyLoaded = true;
-        resolve();
-      };
-      script.onerror = () => {
-        // Fallback gracefully if mcguffey_vocab.js hasn't been generated yet
-        mcguffeyLoaded = true;
-        resolve();
-      };
+      script.src = src;
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
       document.body.appendChild(script);
     });
+    return loadedScriptPromises[src];
+  }
 
-    return mcguffeyLoadingPromise;
+  async function ensureMcguffeyManifest() {
+    if (!window.MCGUFFEY_INDEX) {
+      await loadScriptOnce("data/mcguffey/index.js");
+    }
+    return window.MCGUFFEY_INDEX || [];
+  }
+
+  async function loadAndStartMcguffeyDeck(meta) {
+    window.MCGUFFEY_CHUNKS = window.MCGUFFEY_CHUNKS || {};
+    if (!window.MCGUFFEY_CHUNKS[meta.chunk]) {
+      await loadScriptOnce(`data/mcguffey/${meta.chunk}`);
+    }
+    const chunkData = window.MCGUFFEY_CHUNKS[meta.chunk] || {};
+    const words = chunkData[meta.id] || [];
+    if (!words.length) return;
+
+    window.CURRICULUM.vocabulary = window.CURRICULUM.vocabulary || [];
+    if (!window.CURRICULUM.vocabulary.some(d => d.id === meta.id)) {
+      window.CURRICULUM.vocabulary.push({
+        id: meta.id,
+        title: meta.title,
+        description: meta.description,
+        words
+      });
+    }
+
+    SpellerEngine.selectVocabDeck(meta.id);
+    renderStagePills();
+    startWord();
   }
 
   function showView(name) {
@@ -113,7 +133,6 @@ window.SpellerUI = (() => {
       els.stagePills.appendChild(btn);
     });
 
-    // Graduation / Dojo Exam Pill at the end of the 18 stages
     const graduated = SpellerEngine.isGraduated();
     const gradBtn = document.createElement("button");
     gradBtn.className = "stage-pill" +
@@ -136,23 +155,32 @@ window.SpellerUI = (() => {
 
   async function openDojoPicker(filterText = "") {
     showView("dojo");
-    if (!mcguffeyLoaded && els.dojoDeckGrid) {
+    if (!window.MCGUFFEY_INDEX && els.dojoDeckGrid) {
       els.dojoDeckGrid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:var(--muted);padding:24px;">Loading McGuffey lessons...</div>`;
-      await ensureMcguffeyLoaded();
     }
+    const shardedDecks = await ensureMcguffeyManifest();
 
-    const decks = window.CURRICULUM.vocabulary || [];
+    const builtinDecks = (window.CURRICULUM.vocabulary || [])
+      .filter(d => !d.id.startsWith("mcguffey_"))
+      .map(d => ({
+        id: d.id,
+        title: d.title,
+        description: d.description,
+        wordCount: d.words.length,
+        chunk: null
+      }));
+
+    const allDecks = [...builtinDecks, ...shardedDecks];
     const mastered = SpellerEngine.state.masteredVocabDecks;
     const query = filterText.trim().toLowerCase();
 
     if (!els.dojoDeckGrid) return;
     els.dojoDeckGrid.innerHTML = "";
 
-    const filtered = decks.filter(d =>
+    const filtered = allDecks.filter(d =>
       !query ||
       d.title.toLowerCase().includes(query) ||
-      (d.description && d.description.toLowerCase().includes(query)) ||
-      d.words.some(w => w.word.toLowerCase().includes(query))
+      (d.description && d.description.toLowerCase().includes(query))
     );
 
     if (!filtered.length) {
@@ -167,12 +195,16 @@ window.SpellerUI = (() => {
       card.className = "dojo-card" + (isDone ? " mastered" : "");
       card.innerHTML = `
         <div class="dojo-card-title">${isDone ? "✓ " : ""}${deck.title}</div>
-        <div class="dojo-card-meta">${deck.description || ""} • ${deck.words.length} words</div>
+        <div class="dojo-card-meta">${deck.description || ""} • ${deck.wordCount} words</div>
       `;
       card.onclick = () => {
-        SpellerEngine.selectVocabDeck(deck.id);
-        renderStagePills();
-        startWord();
+        if (deck.chunk) {
+          loadAndStartMcguffeyDeck(deck);
+        } else {
+          SpellerEngine.selectVocabDeck(deck.id);
+          renderStagePills();
+          startWord();
+        }
       };
       els.dojoDeckGrid.appendChild(card);
     });
