@@ -1,13 +1,18 @@
 window.SpellerUI = (() => {
   const els = {
+    beltBadge: document.getElementById("beltBadge"),
     stagePills: document.getElementById("stagePills"),
     ruleView: document.getElementById("ruleView"),
+    challengeView: document.getElementById("challengeView"),
     practiceView: document.getElementById("practiceView"),
     summaryView: document.getElementById("summaryView"),
     ruleStageBadge: document.getElementById("ruleStageBadge"),
     ruleTitle: document.getElementById("ruleTitle"),
     ruleExplanation: document.getElementById("ruleExplanation"),
     ruleExamples: document.getElementById("ruleExamples"),
+    challengeTitle: document.getElementById("challengeTitle"),
+    challengeDesc: document.getElementById("challengeDesc"),
+    modeBadge: document.getElementById("modeBadge"),
     progressFill: document.getElementById("progressFill"),
     progressLabel: document.getElementById("progressLabel"),
     elkoninRow: document.getElementById("elkoninRow"),
@@ -17,14 +22,18 @@ window.SpellerUI = (() => {
     btnNext: document.getElementById("btnNext"),
     btnClear: document.getElementById("btnClear"),
     summaryTitle: document.getElementById("summaryTitle"),
+    beltShowcase: document.getElementById("beltShowcase"),
     summaryText: document.getElementById("summaryText"),
     btnNextStage: document.getElementById("btnNextStage")
   };
 
   let draggedGrapheme = null;
+  let pendingChallengeTarget = null;
 
   function showView(name) {
+    AudioEngine.stopAll();
     els.ruleView.classList.toggle("hidden", name !== "rule");
+    els.challengeView.classList.toggle("hidden", name !== "challenge");
     els.practiceView.classList.toggle("hidden", name !== "practice");
     els.summaryView.classList.toggle("hidden", name !== "summary");
   }
@@ -34,29 +43,64 @@ window.SpellerUI = (() => {
     els.feedbackBox.className = `feedback-box feedback-${type}`;
   }
 
+  function renderBeltHeader() {
+    const belt = SpellerEngine.getHighestBelt();
+    els.beltBadge.textContent = `🥋 ${belt.name}`;
+    els.beltBadge.style.background = belt.color;
+    els.beltBadge.style.borderColor = belt.border;
+    els.beltBadge.style.color = belt.text;
+  }
+
   function renderStagePills() {
-    const { unlockedStage, currentStageNum } = SpellerEngine.state;
+    const { unlockedStage, currentStageNum, earnedBelts } = SpellerEngine.state;
     els.stagePills.innerHTML = "";
     CURRICULUM.stages.forEach(st => {
       const locked = st.stage > unlockedStage;
+      const mastered = earnedBelts.includes(st.stage);
+      const belt = SpellerEngine.getBeltForStage(st.stage);
+
       const btn = document.createElement("button");
       btn.className = "stage-pill" +
         (st.stage === currentStageNum ? " active" : "") +
         (locked ? " locked" : "");
-      btn.textContent = `${locked ? "🔒 " : ""}Stage ${st.stage}`;
+
+      const dot = `<span class="belt-dot" style="background:${belt.color};border-color:${belt.border}"></span>`;
+      const icon = mastered ? "✓ " : (locked ? "🔒 " : "");
+      btn.innerHTML = `${dot}${icon}Stage ${st.stage}`;
+      btn.title = locked
+        ? `Locked — click to take a quick skip-ahead quiz for ${belt.name}!`
+        : `Stage ${st.stage}: ${st.title} (${belt.name})`;
+
       btn.onclick = () => {
-        if (locked) return;
-        SpellerEngine.selectStage(st.stage);
-        renderStagePills();
-        openRuleCard(true);
+        if (!locked) {
+          SpellerEngine.selectStage(st.stage);
+          renderStagePills();
+          openRuleCard(true);
+        } else if (st.stage === unlockedStage + 1) {
+          openChallengePrompt(st.stage);
+        } else {
+          openChallengePrompt(unlockedStage + 1);
+        }
       };
       els.stagePills.appendChild(btn);
     });
   }
 
+  function openChallengePrompt(targetStageNum) {
+    pendingChallengeTarget = targetStageNum;
+    const prereqNum = targetStageNum - 1;
+    const prereqStage = SpellerEngine.getStage(prereqNum);
+    const belt = SpellerEngine.getBeltForStage(prereqNum);
+
+    els.challengeTitle.textContent = `Skip Ahead to Stage ${targetStageNum}?`;
+    els.challengeDesc.innerHTML = `Prove you already know <strong>Stage ${prereqNum} (${prereqStage.title})</strong>! Spell <strong>4 quick words</strong> with at least 3 right on the first try to earn your <strong>${belt.name}</strong> and unlock Stage ${targetStageNum} immediately.`;
+    showView("challenge");
+  }
+
   function openRuleCard(autoSpeak = false) {
     const st = SpellerEngine.getStage();
-    els.ruleStageBadge.textContent = `Stage ${st.stage} of ${CURRICULUM.stages.length}`;
+    const belt = SpellerEngine.getBeltForStage(st.stage);
+    els.ruleStageBadge.textContent = `Stage ${st.stage} • ${belt.name}`;
     els.ruleTitle.textContent = st.title;
     els.ruleExplanation.textContent = st.rule_display;
     els.ruleExamples.innerHTML = st.examples.map(ex =>
@@ -68,11 +112,17 @@ window.SpellerUI = (() => {
 
   function startWord() {
     SpellerEngine.initWord();
-    const stage = SpellerEngine.getStage();
-    const idx = SpellerEngine.state.wordIndex;
+    const { wordIndex, sessionWords, isChallengeMode, currentStageNum } = SpellerEngine.state;
 
-    els.progressFill.style.width = `${(idx / stage.words.length) * 100}%`;
-    els.progressLabel.textContent = `Word ${idx + 1} / ${stage.words.length}`;
+    els.progressFill.style.width = `${(wordIndex / sessionWords.length) * 100}%`;
+    els.progressLabel.textContent = `Word ${wordIndex + 1} / ${sessionWords.length}`;
+
+    if (isChallengeMode) {
+      els.modeBadge.textContent = `⚡ Stage ${currentStageNum} Skip Quiz`;
+      els.modeBadge.classList.remove("hidden");
+    } else {
+      els.modeBadge.classList.add("hidden");
+    }
 
     setFeedback("Drag or tap tiles into the sound boxes.", "neutral");
     els.btnCheck.classList.remove("hidden");
@@ -96,7 +146,6 @@ window.SpellerUI = (() => {
     const wordObj = SpellerEngine.getWord();
     const { userSlots, activeSlotIdx, wordSolved, tilePool } = SpellerEngine.state;
 
-    // 1. Elkonin Sound Boxes
     els.elkoninRow.innerHTML = "";
     wordObj.slots.forEach((slot, idx) => {
       const col = document.createElement("div");
@@ -112,7 +161,6 @@ window.SpellerUI = (() => {
       if (wordSolved) box.classList.add("correct");
       box.textContent = val || "";
 
-      // Click empty box to focus cursor; click filled box to clear it
       box.onclick = () => {
         if (wordSolved) return;
         if (userSlots[idx]) {
@@ -123,7 +171,6 @@ window.SpellerUI = (() => {
         renderBoard();
       };
 
-      // HTML5 Drag-and-Drop targets
       box.ondragover = (e) => {
         e.preventDefault();
         if (!wordSolved) box.classList.add("drag-over");
@@ -146,7 +193,6 @@ window.SpellerUI = (() => {
       els.elkoninRow.appendChild(col);
     });
 
-    // 2. Draggable + Tappable Tile Tray
     els.tileTray.innerHTML = "";
     tilePool.forEach(grapheme => {
       const tile = document.createElement("button");
@@ -154,10 +200,8 @@ window.SpellerUI = (() => {
       tile.textContent = grapheme;
       tile.draggable = true;
 
-      // Tap support
       tile.onclick = () => handleDrop(grapheme, null);
 
-      // Desktop drag support
       tile.ondragstart = (e) => {
         draggedGrapheme = grapheme;
         tile.classList.add("dragging");
@@ -168,7 +212,6 @@ window.SpellerUI = (() => {
         tile.classList.remove("dragging");
       };
 
-      // Touch drag support (tablets / touch Chromebooks)
       tile.ontouchend = (e) => {
         const touch = e.changedTouches[0];
         const targetEl = document.elementFromPoint(touch.clientX, touch.clientY);
@@ -210,24 +253,48 @@ window.SpellerUI = (() => {
   }
 
   function showSummary() {
-    const res = SpellerEngine.completeStage();
+    const res = SpellerEngine.completeSession();
     els.progressFill.style.width = "100%";
+    renderBeltHeader();
     renderStagePills();
 
-    els.summaryTitle.textContent = res.passed
-      ? `Stage ${res.stageNum} Mastered! (${res.pct}%)`
-      : `Stage ${res.stageNum} Practice (${res.pct}%)`;
+    if (res.passed) {
+      els.summaryTitle.textContent = res.newlyEarnedBelt
+        ? `🥋 Promoted to ${res.belt.name}!`
+        : `Stage ${res.stageNum} Mastered! (${res.pct}%)`;
 
-    els.summaryText.innerHTML = res.passed
-      ? `You spelled <strong>${res.correct} out of ${res.total}</strong> words right on the very first try!`
-      : `You got <strong>${res.correct} out of ${res.total}</strong> on the first try. Score <strong>80%</strong> or higher to unlock the next stage!`;
+      const stripeHtml = res.belt.stripe
+        ? `<div class="belt-stripe" style="background:${res.belt.stripe}"></div>`
+        : "";
+      els.beltShowcase.innerHTML = `
+        <div class="belt-graphic" style="background:${res.belt.color};border-color:${res.belt.border};color:${res.belt.text}">
+          <span>🥋 ${res.belt.name}</span>
+          ${stripeHtml}
+        </div>
+      `;
+      els.beltShowcase.classList.remove("hidden");
+
+      els.summaryText.innerHTML = res.isChallengeMode
+        ? `Challenge passed with <strong>${res.correct} out of ${res.total}</strong>! You earned your <strong>${res.belt.name}</strong> and unlocked Stage ${res.nextStageNum}!`
+        : `You spelled <strong>${res.correct} out of ${res.total}</strong> words right on the very first try!`;
+    } else {
+      els.beltShowcase.classList.add("hidden");
+      els.summaryTitle.textContent = res.isChallengeMode
+        ? `Not Quite Yet (${res.pct}%)`
+        : `Stage ${res.stageNum} Practice (${res.pct}%)`;
+
+      els.summaryText.innerHTML = res.isChallengeMode
+        ? `You got <strong>${res.correct} out of ${res.total}</strong> on the first try. Review the Stage ${res.stageNum} rule card and practice a few words first!`
+        : `You got <strong>${res.correct} out of ${res.total}</strong> on the first try. Score <strong>80%</strong> or higher to earn your <strong>${res.belt.name}</strong>!`;
+    }
 
     els.btnNextStage.classList.toggle("hidden", !(res.passed && res.nextStageExists));
     showView("summary");
-    AudioEngine.speak(
-      res.passed ? "Amazing work! You mastered this stage!" : "Good practice! Let's try again to unlock the next stage.",
-      0.95
-    );
+
+    const spokenMsg = res.passed
+      ? (res.newlyEarnedBelt ? `Congratulations! You earned your ${res.belt.name}!` : "Amazing work! You mastered this stage!")
+      : "Good practice! Let's review the rule and try again.";
+    AudioEngine.speak(spokenMsg, 0.95);
   }
 
   function setupVoiceSelector() {
@@ -240,7 +307,6 @@ window.SpellerUI = (() => {
       voices.forEach(v => {
         const opt = document.createElement("option");
         opt.value = v.voiceURI;
-        // Strip verbose "Microsoft ... Online (Natural) - English (United States)" clutter
         opt.textContent = v.name.replace(/\s*-\s*English.*$/i, "").replace(/Online \(Natural\)/i, "(Natural)");
         if (activeVoice && v.voiceURI === activeVoice.voiceURI) {
           opt.selected = true;
@@ -263,7 +329,9 @@ window.SpellerUI = (() => {
 
   function init() {
     SpellerEngine.load();
+    SpellerEngine.selectStage(SpellerEngine.state.unlockedStage);
     setupVoiceSelector();
+    renderBeltHeader();
     renderStagePills();
     openRuleCard(false);
 
@@ -273,6 +341,18 @@ window.SpellerUI = (() => {
     document.getElementById("btnSpeakWord").onclick = () => AudioEngine.speakWord(SpellerEngine.getWord());
     document.getElementById("btnSpeakSentence").onclick = () => AudioEngine.speakSentence(SpellerEngine.getWord());
 
+    document.getElementById("btnBeginChallenge").onclick = () => {
+      if (!pendingChallengeTarget) return;
+      SpellerEngine.startChallengeFor(pendingChallengeTarget);
+      renderStagePills();
+      startWord();
+    };
+    document.getElementById("btnCancelChallenge").onclick = () => {
+      SpellerEngine.selectStage(SpellerEngine.state.unlockedStage);
+      renderStagePills();
+      openRuleCard(false);
+    };
+
     els.btnClear.onclick = () => {
       SpellerEngine.clearAllSlots();
       setFeedback("Drag or tap tiles into the sound boxes.", "neutral");
@@ -280,8 +360,7 @@ window.SpellerUI = (() => {
     };
     els.btnCheck.onclick = () => runCheck();
     els.btnNext.onclick = () => {
-      const stage = SpellerEngine.getStage();
-      if (SpellerEngine.state.wordIndex + 1 < stage.words.length) {
+      if (SpellerEngine.state.wordIndex + 1 < SpellerEngine.state.sessionWords.length) {
         SpellerEngine.state.wordIndex++;
         startWord();
       } else {
@@ -291,6 +370,7 @@ window.SpellerUI = (() => {
 
     document.getElementById("btnRetryStage").onclick = () => {
       SpellerEngine.selectStage(SpellerEngine.state.currentStageNum);
+      renderStagePills();
       openRuleCard(true);
     };
     els.btnNextStage.onclick = () => {
@@ -300,6 +380,7 @@ window.SpellerUI = (() => {
     };
     document.getElementById("btnResetProgress").onclick = () => {
       SpellerEngine.resetProgress();
+      renderBeltHeader();
       renderStagePills();
       openRuleCard(false);
     };

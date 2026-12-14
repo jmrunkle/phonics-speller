@@ -43,12 +43,19 @@
 
     header {
       width: 100%;
-      max-width: 760px;
+      max-width: 780px;
       display: flex;
       justify-content: space-between;
       align-items: center;
       margin-bottom: 16px;
       gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
       flex-wrap: wrap;
     }
 
@@ -58,20 +65,32 @@
       color: var(--primary);
     }
 
+    .belt-badge {
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 2px solid #cbd5e1;
+      font-size: 0.82rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+    }
+
     .stage-pills {
       display: flex;
-      gap: 8px;
+      gap: 6px;
       flex-wrap: wrap;
     }
 
     .stage-pill {
-      padding: 8px 14px;
+      padding: 7px 12px;
       border-radius: 999px;
       border: 2px solid var(--border);
       background: var(--card);
       font-weight: 700;
-      font-size: 0.9rem;
+      font-size: 0.85rem;
       cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
     }
 
     .stage-pill.active {
@@ -81,13 +100,25 @@
     }
 
     .stage-pill.locked {
-      opacity: 0.55;
-      cursor: not-allowed;
+      opacity: 0.7;
+    }
+
+    .stage-pill.locked:hover {
+      border-color: var(--warn);
+      background: var(--warn-bg);
+    }
+
+    .belt-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      border: 1.5px solid #64748b;
+      display: inline-block;
     }
 
     .card {
       width: 100%;
-      max-width: 760px;
+      max-width: 780px;
       background: var(--card);
       border-radius: 20px;
       box-shadow: var(--shadow);
@@ -105,6 +136,11 @@
       border-radius: 999px;
       margin-bottom: 10px;
       text-transform: uppercase;
+    }
+
+    .challenge-badge {
+      background: var(--warn-bg);
+      color: #92400e;
     }
 
     .rule-title {
@@ -180,6 +216,15 @@
       font-size: 0.9rem;
       color: var(--muted);
       white-space: nowrap;
+    }
+
+    .mode-pill {
+      background: var(--warn-bg);
+      color: #92400e;
+      font-size: 0.8rem;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 999px;
     }
 
     .audio-row,
@@ -385,6 +430,36 @@
       cursor: grabbing;
     }
 
+    /* Belt Promotion Graphic */
+    .belt-showcase {
+      display: flex;
+      justify-content: center;
+      margin: 14px 0 20px;
+    }
+
+    .belt-graphic {
+      position: relative;
+      width: 280px;
+      height: 44px;
+      border: 3px solid #000;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 1.05rem;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+      overflow: hidden;
+    }
+
+    .belt-stripe {
+      position: absolute;
+      right: 18px;
+      top: 0;
+      bottom: 0;
+      width: 14px;
+    }
+
     .hidden {
       display: none !important;
     }
@@ -446,7 +521,13 @@
 
 <body>
   <header>
-    <div class="brand">🔤 Phonics Speller</div>
+    <div class="brand-group">
+      <div class="brand">🔤 Phonics Speller</div>
+      <div
+        class="belt-badge"
+        id="beltBadge"
+      >🥋 White Belt</div>
+    </div>
     <div
       class="stage-pills"
       id="stagePills"
@@ -454,6 +535,7 @@
   </header>
 
   <main class="card">
+    <!-- VIEW 1: RULE INTRO -->
     <section id="ruleView">
       <div
         class="rule-badge"
@@ -482,6 +564,34 @@
       </div>
     </section>
 
+    <!-- VIEW 2: SKIP-AHEAD CHALLENGE PROMPT -->
+    <section
+      id="challengeView"
+      class="hidden"
+    >
+      <div class="rule-badge challenge-badge">⚡ Belt Test-Out Challenge</div>
+      <h1
+        class="rule-title"
+        id="challengeTitle"
+      >Skip Ahead?</h1>
+      <div
+        class="rule-box"
+        id="challengeDesc"
+        style="text-align: center;"
+      ></div>
+      <div class="action-row">
+        <button
+          class="btn btn-secondary"
+          id="btnCancelChallenge"
+        >← Back</button>
+        <button
+          class="btn btn-primary"
+          id="btnBeginChallenge"
+        >Start 4-Word Belt Test ▶</button>
+      </div>
+    </section>
+
+    <!-- VIEW 3: PRACTICE BOARD -->
     <section
       id="practiceView"
       class="hidden"
@@ -491,6 +601,10 @@
           class="btn btn-secondary btn-small"
           id="btnShowRule"
         >❓ Rule</button>
+        <span
+          class="mode-pill hidden"
+          id="modeBadge"
+        >⚡ Skip Quiz</span>
         <div class="progress-wrap">
           <div
             class="progress-fill"
@@ -543,6 +657,7 @@
       </div>
     </section>
 
+    <!-- VIEW 4: SUMMARY & BELT PROMOTION -->
     <section
       id="summaryView"
       class="hidden"
@@ -552,6 +667,10 @@
         class="rule-title"
         id="summaryTitle"
       >Great Job!</h1>
+      <div
+        class="belt-showcase hidden"
+        id="beltShowcase"
+      ></div>
       <div
         class="rule-box"
         id="summaryText"
@@ -565,7 +684,7 @@
         <button
           class="btn btn-success hidden"
           id="btnNextStage"
-        >Unlock Next Stage ➔</button>
+        >Start Next Stage ➔</button>
       </div>
     </section>
   </main>
