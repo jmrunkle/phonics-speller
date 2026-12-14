@@ -516,6 +516,52 @@
       font-size: 0.85rem;
     }
 
+    .dojo-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 12px;
+      text-align: left;
+      max-height: 420px;
+      overflow-y: auto;
+      padding: 4px;
+    }
+
+    .dojo-card {
+      background: #f8fafc;
+      border: 2px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      cursor: pointer;
+      transition: all 0.15s;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .dojo-card:hover {
+      border-color: var(--primary);
+      background: #eff6ff;
+      transform: translateY(-2px);
+    }
+
+    .dojo-card.mastered {
+      border-color: var(--success);
+      background: var(--success-bg);
+    }
+
+    .dojo-card-title {
+      font-weight: 800;
+      font-size: 1rem;
+      color: var(--text);
+    }
+
+    .dojo-card-meta {
+      font-size: 0.82rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
   </style>
 </head>
 
@@ -562,6 +608,31 @@
           id="btnStartStage"
         >Start Practice ▶</button>
       </div>
+    </section>
+
+    <!-- VIEW 1B: POST-GRADUATION DOJO DECK PICKER -->
+    <section
+      id="dojoView"
+      class="hidden"
+    >
+      <div
+        class="rule-badge"
+        style="background:#fef3c7;color:#92400e;"
+      >🎓 Post-Graduation Dojo</div>
+      <h1 class="rule-title">McGuffey's Eclectic Speller</h1>
+      <p style="color:var(--muted);margin-top:-6px;margin-bottom:16px;">
+        Choose a lesson half to practice. Every word still coaches you using your 18 Master Belt rules!
+      </p>
+      <input
+        type="search"
+        id="dojoSearch"
+        placeholder="Filter lessons (e.g. Lesson 4, Long A, Silent Letters)..."
+        style="width:100%;max-width:440px;padding:10px 14px;border-radius:12px;border:2px solid var(--border);font-size:1rem;margin-bottom:18px;"
+      />
+      <div
+        id="dojoDeckGrid"
+        class="dojo-grid"
+      ></div>
     </section>
 
     <!-- VIEW 2: SKIP-AHEAD CHALLENGE PROMPT -->

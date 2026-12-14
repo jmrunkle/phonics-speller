@@ -3,6 +3,9 @@ window.SpellerUI = (() => {
     beltBadge: document.getElementById("beltBadge"),
     stagePills: document.getElementById("stagePills"),
     ruleView: document.getElementById("ruleView"),
+    dojoView: document.getElementById("dojoView"),
+    dojoSearch: document.getElementById("dojoSearch"),
+    dojoDeckGrid: document.getElementById("dojoDeckGrid"),
     challengeView: document.getElementById("challengeView"),
     practiceView: document.getElementById("practiceView"),
     summaryView: document.getElementById("summaryView"),
@@ -30,10 +33,35 @@ window.SpellerUI = (() => {
 
   let draggedGrapheme = null;
   let pendingChallengeTarget = null; // stage number, or "graduation"
+  let mcguffeyLoaded = false;
+  let mcguffeyLoadingPromise = null;
+
+  function ensureMcguffeyLoaded() {
+    if (mcguffeyLoaded) return Promise.resolve();
+    if (mcguffeyLoadingPromise) return mcguffeyLoadingPromise;
+
+    mcguffeyLoadingPromise = new Promise((resolve) => {
+      const script = document.createElement("script");
+      script.src = "data/mcguffey_vocab.js";
+      script.onload = () => {
+        mcguffeyLoaded = true;
+        resolve();
+      };
+      script.onerror = () => {
+        // Fallback gracefully if mcguffey_vocab.js hasn't been generated yet
+        mcguffeyLoaded = true;
+        resolve();
+      };
+      document.body.appendChild(script);
+    });
+
+    return mcguffeyLoadingPromise;
+  }
 
   function showView(name) {
     AudioEngine.stopAll();
     els.ruleView.classList.toggle("hidden", name !== "rule");
+    if (els.dojoView) els.dojoView.classList.toggle("hidden", name !== "dojo");
     els.challengeView.classList.toggle("hidden", name !== "challenge");
     els.practiceView.classList.toggle("hidden", name !== "practice");
     els.summaryView.classList.toggle("hidden", name !== "summary");
@@ -79,7 +107,6 @@ window.SpellerUI = (() => {
           renderStagePills();
           openRuleCard(true);
         } else {
-          // Directly challenge the prerequisite for the clicked stage
           openChallengePrompt(st.stage);
         }
       };
@@ -99,17 +126,56 @@ window.SpellerUI = (() => {
 
     gradBtn.onclick = () => {
       if (graduated) {
-        const firstDeck = (CURRICULUM.vocabulary || [])[0];
-        if (firstDeck) {
-          SpellerEngine.selectVocabDeck(firstDeck.id);
-          renderStagePills();
-          startWord();
-        }
+        openDojoPicker(els.dojoSearch ? els.dojoSearch.value : "");
       } else {
         openGraduationPrompt();
       }
     };
     els.stagePills.appendChild(gradBtn);
+  }
+
+  async function openDojoPicker(filterText = "") {
+    showView("dojo");
+    if (!mcguffeyLoaded && els.dojoDeckGrid) {
+      els.dojoDeckGrid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:var(--muted);padding:24px;">Loading McGuffey lessons...</div>`;
+      await ensureMcguffeyLoaded();
+    }
+
+    const decks = window.CURRICULUM.vocabulary || [];
+    const mastered = SpellerEngine.state.masteredVocabDecks;
+    const query = filterText.trim().toLowerCase();
+
+    if (!els.dojoDeckGrid) return;
+    els.dojoDeckGrid.innerHTML = "";
+
+    const filtered = decks.filter(d =>
+      !query ||
+      d.title.toLowerCase().includes(query) ||
+      (d.description && d.description.toLowerCase().includes(query)) ||
+      d.words.some(w => w.word.toLowerCase().includes(query))
+    );
+
+    if (!filtered.length) {
+      els.dojoDeckGrid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:var(--muted);padding:20px;">No matching lessons found.</div>`;
+      return;
+    }
+
+    filtered.forEach(deck => {
+      const isDone = mastered.includes(deck.id);
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "dojo-card" + (isDone ? " mastered" : "");
+      card.innerHTML = `
+        <div class="dojo-card-title">${isDone ? "✓ " : ""}${deck.title}</div>
+        <div class="dojo-card-meta">${deck.description || ""} • ${deck.words.length} words</div>
+      `;
+      card.onclick = () => {
+        SpellerEngine.selectVocabDeck(deck.id);
+        renderStagePills();
+        startWord();
+      };
+      els.dojoDeckGrid.appendChild(card);
+    });
   }
 
   function openChallengePrompt(targetStageNum) {
@@ -159,7 +225,8 @@ window.SpellerUI = (() => {
       els.modeBadge.textContent = `🎓 Master Graduation Exam`;
       els.modeBadge.classList.remove("hidden");
     } else if (currentMode === "vocab") {
-      els.modeBadge.textContent = `🎓 Dojo Vocabulary`;
+      const deck = SpellerEngine.getVocabDeck();
+      els.modeBadge.textContent = `🎓 ${deck ? deck.title : "Dojo"}`;
       els.modeBadge.classList.remove("hidden");
     } else {
       els.modeBadge.classList.add("hidden");
@@ -303,11 +370,14 @@ window.SpellerUI = (() => {
       els.beltShowcase.classList.add("hidden");
       els.summaryTitle.textContent = `${res.deckTitle} Complete! (${res.pct}%)`;
       els.summaryText.innerHTML = `You spelled <strong>${res.correct} out of ${res.total}</strong> vocabulary words right on the first try!`;
-      els.btnNextStage.classList.add("hidden");
+      els.btnNextStage.textContent = "Back to Dojo Lessons ➔";
+      els.btnNextStage.classList.remove("hidden");
       showView("summary");
       AudioEngine.speak("Great job practicing your Dojo vocabulary words!", 0.95);
       return;
     }
+
+    els.btnNextStage.textContent = "Start Next Stage ➔";
 
     if (res.passed) {
       els.summaryTitle.textContent = res.newlyEarnedBelt
@@ -327,20 +397,24 @@ window.SpellerUI = (() => {
 
       if (res.mode === "graduation") {
         els.summaryText.innerHTML = `Graduation Exam passed with <strong>${res.correct} out of ${res.total}</strong>! You earned your <strong>Master Gold Belt</strong> and unlocked the <strong>Post-Graduation Dojo</strong>!`;
+        els.btnNextStage.textContent = "Enter Post-Graduation Dojo ➔";
+        els.btnNextStage.classList.remove("hidden");
       } else if (res.mode === "challenge") {
         els.summaryText.innerHTML = `Skip Test passed with <strong>${res.correct} out of ${res.total}</strong>! You earned your <strong>${res.belt.name}</strong> and unlocked Stage ${res.nextStageNum}!`;
+        els.btnNextStage.classList.toggle("hidden", !res.nextStageExists);
       } else {
         els.summaryText.innerHTML = `You spelled <strong>${res.correct} out of ${res.total}</strong> words right on the very first try!`;
+        els.btnNextStage.classList.toggle("hidden", !res.nextStageExists);
       }
     } else {
       els.beltShowcase.classList.add("hidden");
+      els.btnNextStage.classList.add("hidden");
       els.summaryTitle.textContent = `Not Quite Yet (${res.pct}%)`;
       els.summaryText.innerHTML = res.mode === "graduation"
         ? `You got <strong>${res.correct} out of ${res.total}</strong> on the Graduation Exam. Practice any stage rules you missed and try again!`
         : `You got <strong>${res.correct} out of ${res.total}</strong> on the first try. Score <strong>80%</strong> or higher to earn your <strong>${res.belt.name}</strong>!`;
     }
 
-    els.btnNextStage.classList.toggle("hidden", !(res.passed && res.nextStageExists));
     showView("summary");
 
     const spokenMsg = res.passed
@@ -387,9 +461,19 @@ window.SpellerUI = (() => {
     renderStagePills();
     openRuleCard(false);
 
+    if (els.dojoSearch) {
+      els.dojoSearch.oninput = () => openDojoPicker(els.dojoSearch.value);
+    }
+
     document.getElementById("btnSpeakRule").onclick = () => AudioEngine.speak(SpellerEngine.getStage().rule_speech, 0.94);
     document.getElementById("btnStartStage").onclick = () => startWord();
-    document.getElementById("btnShowRule").onclick = () => openRuleCard(true);
+    document.getElementById("btnShowRule").onclick = () => {
+      if (SpellerEngine.state.currentMode === "vocab") {
+        openDojoPicker(els.dojoSearch ? els.dojoSearch.value : "");
+      } else {
+        openRuleCard(true);
+      }
+    };
     document.getElementById("btnSpeakWord").onclick = () => AudioEngine.speakWord(SpellerEngine.getWord());
     document.getElementById("btnSpeakSentence").onclick = () => AudioEngine.speakSentence(SpellerEngine.getWord());
 
@@ -437,11 +521,17 @@ window.SpellerUI = (() => {
         openRuleCard(true);
       }
     };
+
     els.btnNextStage.onclick = () => {
+      if (SpellerEngine.state.currentMode === "vocab" || SpellerEngine.state.currentMode === "graduation") {
+        openDojoPicker(els.dojoSearch ? els.dojoSearch.value : "");
+        return;
+      }
       SpellerEngine.selectStage(SpellerEngine.state.currentStageNum + 1);
       renderStagePills();
       openRuleCard(true);
     };
+
     document.getElementById("btnResetProgress").onclick = () => {
       SpellerEngine.resetProgress();
       renderBeltHeader();
