@@ -40,6 +40,15 @@ window.SpellerEngine = (() => {
     wordSolved: false
   };
 
+  function shuffle(items) {
+    const arr = [...items];
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
   function getBeltForStage(stageNum) {
     return BELT_RANKS[Math.min(stageNum - 1, BELT_RANKS.length - 1)];
   }
@@ -100,7 +109,7 @@ window.SpellerEngine = (() => {
     state.currentStageNum = stageNum;
     state.currentVocabId = null;
     state.challengeTargetStage = null;
-    state.sessionWords = [...getStage(stageNum).words];
+    state.sessionWords = shuffle(getStage(stageNum).words);
     state.wordIndex = 0;
     state.firstTryCorrectCount = 0;
   }
@@ -111,16 +120,15 @@ window.SpellerEngine = (() => {
     state.currentMode = "vocab";
     state.currentVocabId = deckId;
     state.challengeTargetStage = null;
-    state.sessionWords = [...deck.words];
+    state.sessionWords = shuffle(deck.words);
     state.wordIndex = 0;
     state.firstTryCorrectCount = 0;
   }
 
-  // Test out of (targetStageNum - 1) to jump straight to targetStageNum
   function startChallengeFor(targetStageNum) {
     const prereqStageNum = targetStageNum - 1;
     const prereqStage = getStage(prereqStageNum);
-    const shuffled = [...prereqStage.words].sort(() => Math.random() - 0.5);
+    const shuffled = shuffle(prereqStage.words);
 
     state.currentMode = "challenge";
     state.currentStageNum = prereqStageNum;
@@ -131,7 +139,6 @@ window.SpellerEngine = (() => {
     state.firstTryCorrectCount = 0;
   }
 
-  // Master Graduation Exam: 1 word each from the final 6 stages (13-18) to unlock the Dojo
   function startGraduationChallenge() {
     const totalStages = window.CURRICULUM.stages.length;
     const startStage = Math.max(1, totalStages - 5);
@@ -149,7 +156,7 @@ window.SpellerEngine = (() => {
     state.currentStageNum = totalStages;
     state.currentVocabId = null;
     state.challengeTargetStage = totalStages + 1;
-    state.sessionWords = sampledWords;
+    state.sessionWords = shuffle(sampledWords);
     state.wordIndex = 0;
     state.firstTryCorrectCount = 0;
   }
@@ -166,7 +173,7 @@ window.SpellerEngine = (() => {
       tileSet.add(s.grapheme);
       (s.distractors || []).forEach(d => tileSet.add(d));
     });
-    state.tilePool = Array.from(tileSet).sort(() => Math.random() - 0.5);
+    state.tilePool = shuffle(Array.from(tileSet));
   }
 
   function placeTileAt(grapheme, slotIdx = null) {
@@ -257,7 +264,7 @@ window.SpellerEngine = (() => {
     }
 
     if (state.currentMode === "graduation") {
-      const passed = accuracy >= 0.8; // at least 5 of 6
+      const passed = accuracy >= 0.8;
       if (passed) {
         grantBeltsUpTo(totalStages);
         state.unlockedStage = totalStages;
@@ -287,7 +294,6 @@ window.SpellerEngine = (() => {
       if (!state.earnedBelts.includes(stage.stage)) {
         newlyEarnedBelt = getBeltForStage(stage.stage);
       }
-      // Award belts up through this mastered stage so skipping ahead fills prior belts
       grantBeltsUpTo(stage.stage);
       if (nextStageExists && state.unlockedStage < nextStageNum) {
         state.unlockedStage = nextStageNum;
