@@ -1,26 +1,34 @@
 window.SpellerEngine = (() => {
-  const STORAGE_KEY = "phonics_speller_v3";
+  const STORAGE_KEY = "phonics_speller_v4";
 
   const BELT_RANKS = [
-    { stage: 1,  name: "White Belt",      color: "#f8fafc", border: "#94a3b8", text: "#1e293b", stripe: null },
-    { stage: 2,  name: "Yellow Belt",     color: "#facc15", border: "#ca8a04", text: "#422006", stripe: null },
-    { stage: 3,  name: "Orange Belt",     color: "#fb923c", border: "#c2410c", text: "#431407", stripe: null },
-    { stage: 4,  name: "Green Belt",      color: "#22c55e", border: "#15803d", text: "#052e16", stripe: null },
-    { stage: 5,  name: "Blue Belt",       color: "#3b82f6", border: "#1d4ed8", text: "#ffffff", stripe: null },
-    { stage: 6,  name: "Purple Belt",     color: "#a855f7", border: "#6b21a8", text: "#ffffff", stripe: null },
-    { stage: 7,  name: "Brown Belt",      color: "#92400e", border: "#451a03", text: "#ffffff", stripe: null },
-    { stage: 8,  name: "Red Belt",        color: "#ef4444", border: "#991b1b", text: "#ffffff", stripe: null },
-    { stage: 9,  name: "Red-Black Belt",  color: "#ef4444", border: "#0f172a", text: "#ffffff", stripe: "#0f172a" },
-    { stage: 10, name: "1st Dan Black",   color: "#1e293b", border: "#000000", text: "#facc15", stripe: "#facc15" },
-    { stage: 11, name: "2nd Dan Black",   color: "#0f172a", border: "#000000", text: "#facc15", stripe: "#ef4444" },
-    { stage: 12, name: "Master Gold Belt",color: "#eab308", border: "#854d0e", text: "#ffffff", stripe: "#0f172a" }
+    { stage: 1,  name: "White Belt",         color: "#f8fafc", border: "#94a3b8", text: "#1e293b", stripe: null },
+    { stage: 2,  name: "White-Yellow Belt",  color: "#f8fafc", border: "#ca8a04", text: "#1e293b", stripe: "#facc15" },
+    { stage: 3,  name: "Yellow Belt",        color: "#facc15", border: "#ca8a04", text: "#422006", stripe: null },
+    { stage: 4,  name: "Yellow-Orange Belt", color: "#facc15", border: "#c2410c", text: "#422006", stripe: "#fb923c" },
+    { stage: 5,  name: "Orange Belt",        color: "#fb923c", border: "#c2410c", text: "#431407", stripe: null },
+    { stage: 6,  name: "Orange-Green Belt",  color: "#fb923c", border: "#15803d", text: "#431407", stripe: "#22c55e" },
+    { stage: 7,  name: "Green Belt",         color: "#22c55e", border: "#15803d", text: "#052e16", stripe: null },
+    { stage: 8,  name: "Green-Blue Belt",    color: "#22c55e", border: "#1d4ed8", text: "#052e16", stripe: "#3b82f6" },
+    { stage: 9,  name: "Blue Belt",          color: "#3b82f6", border: "#1d4ed8", text: "#ffffff", stripe: null },
+    { stage: 10, name: "Blue-Purple Belt",   color: "#3b82f6", border: "#6b21a8", text: "#ffffff", stripe: "#a855f7" },
+    { stage: 11, name: "Purple Belt",        color: "#a855f7", border: "#6b21a8", text: "#ffffff", stripe: null },
+    { stage: 12, name: "Purple-Brown Belt",  color: "#a855f7", border: "#451a03", text: "#ffffff", stripe: "#92400e" },
+    { stage: 13, name: "Brown Belt",         color: "#92400e", border: "#451a03", text: "#ffffff", stripe: null },
+    { stage: 14, name: "Brown-Red Belt",     color: "#92400e", border: "#991b1b", text: "#ffffff", stripe: "#ef4444" },
+    { stage: 15, name: "Red Belt",           color: "#ef4444", border: "#991b1b", text: "#ffffff", stripe: null },
+    { stage: 16, name: "Red-Black Belt",     color: "#ef4444", border: "#0f172a", text: "#ffffff", stripe: "#0f172a" },
+    { stage: 17, name: "1st Dan Black Belt", color: "#1e293b", border: "#000000", text: "#facc15", stripe: "#facc15" },
+    { stage: 18, name: "Master Gold Belt",   color: "#eab308", border: "#854d0e", text: "#ffffff", stripe: "#0f172a" }
   ];
 
   const state = {
     unlockedStage: 1,
-    earnedBelts: [], // array of mastered stage numbers
+    earnedBelts: [],
+    masteredVocabDecks: [],
+    currentMode: "stage", // "stage" | "challenge" | "vocab"
     currentStageNum: 1,
-    isChallengeMode: false,
+    currentVocabId: null,
     challengeTargetStage: null,
     sessionWords: [],
     wordIndex: 0,
@@ -40,8 +48,7 @@ window.SpellerEngine = (() => {
     if (!state.earnedBelts.length) {
       return { name: "Novice (No Belt Yet)", color: "#e2e8f0", border: "#cbd5e1", text: "#475569", stripe: null };
     }
-    const maxMastered = Math.max(...state.earnedBelts);
-    return getBeltForStage(maxMastered);
+    return getBeltForStage(Math.max(...state.earnedBelts));
   }
 
   function load() {
@@ -50,7 +57,8 @@ window.SpellerEngine = (() => {
       if (saved) {
         if (saved.unlockedStage) state.unlockedStage = saved.unlockedStage;
         if (Array.isArray(saved.earnedBelts)) state.earnedBelts = saved.earnedBelts;
-        state.currentStageNum = state.unlockedStage;
+        if (Array.isArray(saved.masteredVocabDecks)) state.masteredVocabDecks = saved.masteredVocabDecks;
+        state.currentStageNum = Math.min(state.unlockedStage, window.CURRICULUM.stages.length);
       }
     } catch (_) {}
   }
@@ -58,7 +66,8 @@ window.SpellerEngine = (() => {
   function save() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       unlockedStage: state.unlockedStage,
-      earnedBelts: state.earnedBelts
+      earnedBelts: state.earnedBelts,
+      masteredVocabDecks: state.masteredVocabDecks
     }));
   }
 
@@ -66,6 +75,7 @@ window.SpellerEngine = (() => {
     localStorage.removeItem(STORAGE_KEY);
     state.unlockedStage = 1;
     state.earnedBelts = [];
+    state.masteredVocabDecks = [];
     selectStage(1);
   }
 
@@ -73,30 +83,45 @@ window.SpellerEngine = (() => {
     return window.CURRICULUM.stages.find(s => s.stage === stageNum);
   }
 
+  function getVocabDeck(deckId = state.currentVocabId) {
+    return (window.CURRICULUM.vocabulary || []).find(d => d.id === deckId);
+  }
+
   function getWord() {
     return state.sessionWords[state.wordIndex];
   }
 
   function selectStage(stageNum) {
+    state.currentMode = "stage";
     state.currentStageNum = stageNum;
-    state.isChallengeMode = false;
+    state.currentVocabId = null;
     state.challengeTargetStage = null;
     state.sessionWords = [...getStage(stageNum).words];
     state.wordIndex = 0;
     state.firstTryCorrectCount = 0;
   }
 
-  // Start a quick 4-word test-out quiz on (targetStage - 1) to unlock targetStage
+  function selectVocabDeck(deckId) {
+    const deck = getVocabDeck(deckId);
+    if (!deck) return;
+    state.currentMode = "vocab";
+    state.currentVocabId = deckId;
+    state.challengeTargetStage = null;
+    state.sessionWords = [...deck.words];
+    state.wordIndex = 0;
+    state.firstTryCorrectCount = 0;
+  }
+
   function startChallengeFor(targetStageNum) {
     const prereqStageNum = targetStageNum - 1;
     const prereqStage = getStage(prereqStageNum);
     const shuffled = [...prereqStage.words].sort(() => Math.random() - 0.5);
-    const sampleCount = Math.min(4, shuffled.length);
 
+    state.currentMode = "challenge";
     state.currentStageNum = prereqStageNum;
-    state.isChallengeMode = true;
+    state.currentVocabId = null;
     state.challengeTargetStage = targetStageNum;
-    state.sessionWords = shuffled.slice(0, sampleCount);
+    state.sessionWords = shuffled.slice(0, Math.min(4, shuffled.length));
     state.wordIndex = 0;
     state.firstTryCorrectCount = 0;
   }
@@ -141,9 +166,7 @@ window.SpellerEngine = (() => {
 
   function evaluate() {
     const wordObj = getWord();
-    if (state.userSlots.includes(null)) {
-      return { status: "incomplete" };
-    }
+    if (state.userSlots.includes(null)) return { status: "incomplete" };
 
     const errorIndices = [];
     let hintObj = null;
@@ -166,9 +189,7 @@ window.SpellerEngine = (() => {
 
     if (errorIndices.length === 0) {
       state.wordSolved = true;
-      if (!state.hadErrorOnCurrentWord) {
-        state.firstTryCorrectCount++;
-      }
+      if (!state.hadErrorOnCurrentWord) state.firstTryCorrectCount++;
       return { status: "correct", word: wordObj.word };
     } else {
       state.hadErrorOnCurrentWord = true;
@@ -177,10 +198,29 @@ window.SpellerEngine = (() => {
   }
 
   function completeSession() {
-    const stage = getStage();
     const total = state.sessionWords.length;
     const accuracy = state.firstTryCorrectCount / total;
-    const threshold = state.isChallengeMode ? 0.75 : stage.unlock_threshold;
+
+    if (state.currentMode === "vocab") {
+      const deck = getVocabDeck();
+      const passed = accuracy >= 0.8;
+      if (passed && !state.masteredVocabDecks.includes(deck.id)) {
+        state.masteredVocabDecks.push(deck.id);
+        save();
+      }
+      return {
+        mode: "vocab",
+        deckTitle: deck.title,
+        correct: state.firstTryCorrectCount,
+        total,
+        pct: Math.round(accuracy * 100),
+        passed,
+        nextStageExists: false
+      };
+    }
+
+    const stage = getStage();
+    const threshold = state.currentMode === "challenge" ? 0.75 : stage.unlock_threshold;
     const passed = accuracy >= threshold;
     const nextStageNum = stage.stage + 1;
     const nextStageExists = window.CURRICULUM.stages.some(s => s.stage === nextStageNum);
@@ -198,8 +238,8 @@ window.SpellerEngine = (() => {
     }
 
     return {
+      mode: state.currentMode,
       stageNum: stage.stage,
-      isChallengeMode: state.isChallengeMode,
       correct: state.firstTryCorrectCount,
       total,
       pct: Math.round(accuracy * 100),
@@ -218,8 +258,10 @@ window.SpellerEngine = (() => {
     load,
     resetProgress,
     getStage,
+    getVocabDeck,
     getWord,
     selectStage,
+    selectVocabDeck,
     startChallengeFor,
     initWord,
     placeTileAt,
