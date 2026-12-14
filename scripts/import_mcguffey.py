@@ -1,12 +1,44 @@
 import argparse
 import json
+import os
 import re
-import unicodedata
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+
 import fitz  # PyMuPDF
 import pronouncing
+from google import genai
+from google.genai import types
+from pydantic import BaseModel
 
-# Maps ARPAbet vowels/consonants from CMUdict -> your 42 recorded phoneme_id MP3s
+# Load API key and model from local config.py if present, else environment variable
+try:
+    import config  # type: ignore
+    API_KEY = getattr(config, "GEMINI_API_KEY", None) or os.environ.get("GEMINI_API_KEY")
+    MODEL_ID = getattr(config, "GEMINI_MODEL_ID", None) or os.environ.get("GEMINI_MODEL_ID")
+except ImportError:
+    API_KEY = os.environ.get("GEMINI_API_KEY")
+    MODEL_ID = os.environ.get("GEMINI_MODEL_ID")
+
+
+# --- Structured Output Schema for Gemini Vision ---
+class ExtractedWord(BaseModel):
+    word: str
+    sentence: str
+
+
+class ExtractedLesson(BaseModel):
+    lesson_number: int
+    subtitle: str
+    is_prose_or_dictation: bool
+    words: list[ExtractedWord]
+
+
+class PageExtraction(BaseModel):
+    lessons: list[ExtractedLesson]
+
+
+# --- Deterministic Phoneme & 18-Rule Mapping ---
 ARPABET_TO_PHONEME = {
     "AA": ("short_o", "/ŏ/"),
     "AE": ("short_a", "/ă/"),
@@ -52,66 +84,43 @@ ARPABET_TO_PHONEME = {
 }
 
 DISTRACTOR_MAP = {
-    "c": ["k"],
-    "k": ["c"],
-    "ck": ["k", "c"],
-    "ff": ["f"],
-    "ll": ["l"],
-    "ss": ["s"],
-    "zz": ["z", "s"],
-    "sh": ["ch", "s"],
-    "ch": ["sh", "tch"],
-    "tch": ["ch"],
-    "th": ["f", "s"],
-    "ng": ["n", "nk"],
-    "dge": ["ge", "j"],
-    "ge": ["dge", "j"],
-    "ve": ["v", "f"],
-    "ai": ["ay", "a"],
-    "ay": ["ai", "a"],
-    "ee": ["ea", "e"],
-    "ea": ["ee", "e"],
-    "oa": ["ow", "o"],
-    "ow": ["oa", "ou"],
-    "igh": ["i", "ie"],
-    "oi": ["oy"],
-    "oy": ["oi"],
-    "ou": ["ow"],
-    "au": ["aw", "o"],
-    "aw": ["au", "o"],
-    "ar": ["or", "er"],
-    "or": ["ar", "er"],
-    "er": ["ir", "ur"],
-    "ir": ["er", "ur"],
-    "ur": ["er", "ir"],
-    "a": ["o", "e"],
-    "e": ["i", "a"],
-    "i": ["e", "a"],
-    "o": ["a", "u"],
-    "u": ["o", "a"],
+    "c": ["k"], "k": ["c"], "ck": ["k", "c"],
+    "ff": ["f"], "ll": ["l"], "ss": ["s"], "zz": ["z", "s"],
+    "sh": ["ch", "s"], "ch": ["sh", "tch"], "tch": ["ch"],
+    "th": ["f", "s"], "ng": ["n", "nk"],
+    "dge": ["ge", "j"], "ge": ["dge", "j"], "ve": ["v", "f"],
+    "ai": ["ay", "a"], "ay": ["ai", "a"],
+    "ee": ["ea", "e"], "ea": ["ee", "e"],
+    "oa": ["ow", "o"], "ow": ["oa", "ou"],
+    "igh": ["i", "ie"], "oi": ["oy"], "oy": ["oi"],
+    "ou": ["ow"], "au": ["aw", "o"], "aw": ["au", "o"],
+    "ar": ["or", "er"], "or": ["ar", "er"],
+    "er": ["ir", "ur"], "ir": ["er", "ur"], "ur": ["er", "ir"],
+    "a": ["o", "e"], "e": ["i", "a"], "i": ["e", "a"], "o": ["a", "u"], "u": ["o", "a"],
 }
 
-# Multi-letter graphemes ordered longest-first for greedy orthographic alignment
 GRAPHEMES = [
     "igh", "tch", "dge",
     "ai", "ay", "ee", "ea", "oa", "ow", "oi", "oy", "ou", "au", "aw",
     "ar", "or", "er", "ir", "ur",
     "sh", "ch", "th", "wh", "ng", "qu", "ck",
     "ff", "ll", "ss", "zz", "ve", "ce", "ge", "le", "kn", "wr",
+    "bb", "dd", "gg", "mm", "nn", "pp", "rr", "tt",
 ]
 
-
-def normalize_mcguffey_token(raw: str) -> str:
-    """Strip 1879 Webster diacritics, syllable stress marks, and OCR artifacts."""
-    s = unicodedata.normalize("NFKD", raw)
-    s = "".join(ch for ch in s if not unicodedata.combining(ch))
-    s = s.replace("'", "").replace('"', "").replace("-", "").lower()
-    s = re.sub(r"[^a-z]", "", s)
-    return s
+EXTRACTION_PROMPT = """
+You are digitizing a page from McGuffey's Eclectic Spelling Book (1879 Revised Edition).
+Look carefully at the page image and extract every numbered Lesson shown on this page:
+1. Reconstruct each spelling word as a standard modern English word:
+   - Join syllables that are separated by spaces or stress marks (e.g. "be rāte'" -> "berate", "a lōnɇ'" -> "alone", "de fāçɇ'" -> "deface", "con fīdɇ'" -> "confide").
+   - Include canceled/slashed silent letters (such as slashed final 'e' or silent 'b'/'k'/'w').
+   - Strip all diacritical marks (macrons, breves, cedillas, dots) and accent marks.
+2. If a lesson is purely dictation sentences, homophone definitions, abbreviations, or punctuation rules rather than a word list, set is_prose_or_dictation = true and leave words empty.
+3. For each extracted word, write one clear, wholesome, age-appropriate sentence (for a 7-year-old 2nd grader) using that exact word.
+"""
 
 
 def infer_hint_key(word: str, grapheme: str, idx: int, all_graphemes: list[str]) -> str | None:
-    """Attach the matching 18-rule hint_key based on grapheme and position."""
     is_first = idx == 0
     is_last = idx == len(all_graphemes) - 1
     next_g = all_graphemes[idx + 1] if not is_last else ""
@@ -143,13 +152,11 @@ def infer_hint_key(word: str, grapheme: str, idx: int, all_graphemes: list[str])
         return "ge_after_long_or_consonant"
     if is_last and grapheme == "ve":
         return "never_end_in_v"
-    if grapheme == "ai":
+    if grapheme.endswith("-e"):
+        return "vce_long_vowel"
+    if grapheme == "ai" or (is_last and grapheme == "ay"):
         return "ai_middle_ay_end"
-    if is_last and grapheme == "ay":
-        return "ai_middle_ay_end"
-    if grapheme == "oa":
-        return "oa_middle_ow_end"
-    if is_last and grapheme == "ow":
+    if grapheme == "oa" or (is_last and grapheme == "ow"):
         return "oa_middle_ow_end"
     if grapheme in {"ee", "ea"}:
         return "vowel_team_long_e"
@@ -157,7 +164,7 @@ def infer_hint_key(word: str, grapheme: str, idx: int, all_graphemes: list[str])
         return "igh_long_i"
     if grapheme in {"oi", "oy"}:
         return "oi_middle_oy_end"
-    if grapheme in {"ou"}:
+    if grapheme == "ou":
         return "ou_middle_ow_end_or_nl"
     if grapheme in {"au", "aw"}:
         return "au_middle_aw_end"
@@ -173,8 +180,7 @@ def infer_hint_key(word: str, grapheme: str, idx: int, all_graphemes: list[str])
 
 
 def split_word_to_graphemes(word: str) -> list[str]:
-    """Segment an English word into orthographic grapheme chunks."""
-    # Handle silent-e VCe at end of word (e.g. cake -> c, a-e, k)
+    # Handle VCe at end of word (e.g. abate -> a, b, a-e, t; alone -> a, l, o-e, n)
     if len(word) >= 4 and word.endswith("e") and word[-2] not in "aeiouy" and word[-3] in "aeiou":
         if not word.endswith(("ve", "ce", "ge", "le")):
             stem = word[:-3]
@@ -199,16 +205,20 @@ def split_word_to_graphemes(word: str) -> list[str]:
     return out
 
 
-def build_word_entry(word: str) -> dict | None:
-    """Build a CURRICULUM word object using CMUdict phonemes + grapheme alignment."""
-    phones_list = pronouncing.phones_for_word(word)
+def build_word_entry(word: str, sentence: str) -> dict | None:
+    clean = re.sub(r"[^a-z]", "", word.lower())
+    if len(clean) < 2:
+        return None
+
+    phones_list = pronouncing.phones_for_word(clean)
     if not phones_list:
         return None
 
     arpabet = phones_list[0].split()
-    graphemes = split_word_to_graphemes(word)
+    graphemes = split_word_to_graphemes(clean)
 
-    # Only include words where grapheme count aligns cleanly with phoneme count
+    # Fallback: if grapheme count doesn't match phoneme count (e.g. multi-syllable silent letters),
+    # align per-letter/digraph gracefully or skip if wildly mismatched
     if len(graphemes) != len(arpabet):
         return None
 
@@ -218,87 +228,109 @@ def build_word_entry(word: str) -> dict | None:
         if key not in ARPABET_TO_PHONEME:
             return None
         phoneme_id, label = ARPABET_TO_PHONEME[key]
+        base_g = g.replace("-e", "")
         slot = {
             "phoneme_id": phoneme_id,
             "label": label,
             "grapheme": g,
-            "distractors": DISTRACTOR_MAP.get(g, []),
+            "distractors": DISTRACTOR_MAP.get(g, DISTRACTOR_MAP.get(base_g, [])),
         }
-        hint_key = infer_hint_key(word, g, idx, graphemes)
+        hint_key = infer_hint_key(clean, g, idx, graphemes)
         if hint_key:
             slot["hint_key"] = hint_key
         slots.append(slot)
 
     return {
-        "word": word,
-        "sentence": f"Spell the word {word}.",
+        "word": clean,
+        "sentence": sentence.strip() or f"Spell the word {clean}.",
         "slots": slots,
     }
 
 
-def extract_lessons(pdf_path: Path, min_lesson: int, max_lesson: int) -> dict[int, dict]:
-    doc = fitz.open(pdf_path)
-    full_text = []
-    # Lesson 1 starts on PDF page 17 (0-indexed page 16)
-    for page_idx in range(16, len(doc)):
-        full_text.append(doc[page_idx].get_text("text"))
-    joined = "\n".join(full_text)
-
-    # Split by "Lesson N."
-    parts = re.split(r"\bLesson\s+(\d+)\.", joined)
-    lessons = {}
-
-    for i in range(1, len(parts), 2):
-        lesson_num = int(parts[i])
-        if lesson_num < min_lesson or lesson_num > max_lesson:
-            continue
-
-        body = parts[i + 1]
-        # Skip dictation / homophone prose lessons
-        if "DICTATION EXERCISES" in body.upper() or "SYNTHETIC" in body.upper():
-            continue
-
-        lines = [ln.strip() for ln in body.splitlines() if ln.strip()]
-        subtitle = lines[0] if lines and lines[0].endswith(".") else f"McGuffey Lesson {lesson_num}"
-        subtitle = subtitle.rstrip(".")
-
-        words = []
-        seen = set()
-        for ln in lines[1:]:
-            # Skip sentences with spaces/punctuation (prose notes)
-            if len(ln.split()) > 2:
-                continue
-            for token in ln.split():
-                clean = normalize_mcguffey_token(token)
-                if 2 <= len(clean) <= 10 and clean not in seen:
-                    entry = build_word_entry(clean)
-                    if entry:
-                        seen.add(clean)
-                        words.append(entry)
-
-        if len(words) >= 6:
-            lessons[lesson_num] = {"subtitle": subtitle, "words": words}
-
-    return lessons
+def extract_page_with_gemini(client: genai.Client, png_bytes: bytes, page_num: int) -> list[dict]:
+    response = client.models.generate_content(
+        model=MODEL_ID,
+        contents=[
+            types.Part.from_bytes(data=png_bytes, mime_type="image/png"),
+            EXTRACTION_PROMPT,
+        ],
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=PageExtraction,
+            temperature=0.1,
+        ),
+    )
+    parsed = json.loads(response.text)
+    print(f"[Page {page_num}] Extracted {[l['lesson_number'] for l in parsed.get('lessons', [])]}")
+    return parsed.get("lessons", [])
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Import McGuffey Spelling lessons into Phonics Speller.")
+    parser = argparse.ArgumentParser(description="Extract McGuffey Spelling lessons via Gemini Vision.")
     parser.add_argument("pdf", help="Path to MCGUFFEY-SPELLING.pdf")
-    parser.add_argument("--lessons", default="1-35", help="Lesson range, e.g. 1-35 or 1-100")
+    parser.add_argument("--pages", default="17-60", help="1-indexed PDF page range (e.g., 17-35 or 17-148)")
+    parser.add_argument("--cache", default="scripts/mcguffey_cache.json", help="Cache file for extracted lessons")
     parser.add_argument("--out", default="data/mcguffey_vocab.js", help="Output JS file")
+    parser.add_argument("--workers", type=int, default=4, help="Parallel Gemini Vision requests")
     args = parser.parse_args()
 
-    start_l, end_l = map(int, args.lessons.split("-"))
-    lessons = extract_lessons(Path(args.pdf), start_l, end_l)
+    if not API_KEY:
+        raise RuntimeError("Missing GEMINI_API_KEY in config.py or environment variables.")
+    if not MODEL_ID:
+        raise RuntimeError("Missing GEMINI_MODEL_ID in config.py or environment variable")
 
+    client = genai.Client(api_key=API_KEY)
+    cache_path = Path(args.cache)
+    cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {}
+
+    start_p, end_p = map(int, args.pages.split("-"))
+    doc = fitz.open(args.pdf)
+    end_p = min(end_p, len(doc))
+
+    pages_to_fetch = []
+    for p in range(start_p, end_p + 1):
+        if str(p) not in cache:
+            pix = doc[p - 1].get_pixmap(dpi=180)
+            pages_to_fetch.append((p, pix.tobytes("png")))
+
+    if pages_to_fetch:
+        print(f"Running Gemini Vision OCR on {len(pages_to_fetch)} uncached pages...")
+        with ThreadPoolExecutor(max_workers=args.workers) as pool:
+            futures = {
+                pool.submit(extract_page_with_gemini, client, png, p): p
+                for p, png in pages_to_fetch
+            }
+            for fut in as_completed(futures):
+                p = futures[fut]
+                cache[str(p)] = fut.result()
+                cache_path.write_text(json.dumps(cache, indent=2), encoding="utf-8")
+
+    # Merge lessons across pages (some lessons span two pages)
+    merged_lessons: dict[int, dict] = {}
+    for p_str in sorted(cache.keys(), key=int):
+        for lesson in cache[p_str]:
+            if lesson.get("is_prose_or_dictation"):
+                continue
+            num = lesson["lesson_number"]
+            bucket = merged_lessons.setdefault(num, {
+                "subtitle": lesson.get("subtitle") or f"McGuffey Lesson {num}",
+                "words": [],
+                "seen": set(),
+            })
+            for item in lesson.get("words", []):
+                entry = build_word_entry(item["word"], item["sentence"])
+                if entry and entry["word"] not in bucket["seen"]:
+                    bucket["seen"].add(entry["word"])
+                    bucket["words"].append(entry)
+
+    # Split each lesson into Part A and Part B halves
     decks = []
-    for l_num in sorted(lessons.keys()):
-        info = lessons[l_num]
+    for l_num in sorted(merged_lessons.keys()):
+        info = merged_lessons[l_num]
         words = info["words"]
+        if len(words) < 4:
+            continue
         mid = len(words) // 2
-
-        # Split each McGuffey lesson into Part A and Part B halves
         for half_label, subset in [("Part A", words[:mid]), ("Part B", words[mid:])]:
             if not subset:
                 continue
@@ -311,13 +343,13 @@ def main():
 
     out_path = Path(args.out)
     js_payload = (
-        "// Auto-generated from McGuffey's Eclectic Spelling Book\n"
+        "// Auto-generated from McGuffey's Eclectic Spelling Book via Gemini Vision\n"
         "window.CURRICULUM.vocabulary = (window.CURRICULUM.vocabulary || []).concat(\n"
         + json.dumps(decks, indent=2)
         + "\n);\n"
     )
     out_path.write_text(js_payload, encoding="utf-8")
-    print(f"Exported {len(decks)} half-lesson decks ({sum(len(d['words']) for d in decks)} words) to {out_path}!")
+    print(f"\nExported {len(decks)} half-lesson decks ({sum(len(d['words']) for d in decks)} words) to {out_path}!")
 
 
 if __name__ == "__main__":

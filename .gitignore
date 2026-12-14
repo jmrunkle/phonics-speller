@@ -8,3 +8,8 @@ Thumbs.db
 venv/
 .venv/
 __pycache__/
+
+# config.py contains API key and Gemini model
+scripts/config.py
+# cache contains secrets
+scripts/mcguffey_cache.json
