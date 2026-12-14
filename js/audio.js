@@ -34,7 +34,6 @@ window.AudioEngine = (() => {
     const voices = getEnglishVoices();
     if (!voices.length) return;
 
-    // 1. Check if the user previously picked a specific voice
     const savedURI = localStorage.getItem(VOICE_STORAGE_KEY);
     if (savedURI) {
       const savedMatch = voices.find(v => v.voiceURI === savedURI);
@@ -45,7 +44,6 @@ window.AudioEngine = (() => {
       }
     }
 
-    // 2. Otherwise auto-select the highest-quality natural voice
     const preferredPatterns = [
       /Google US English/i,
       /Microsoft Aria.*Natural/i,
@@ -97,15 +95,26 @@ window.AudioEngine = (() => {
     }
   }
 
-  function playTtsSegment(text, rate, playbackId) {
+  function wait(ms, playbackId) {
     return new Promise((resolve) => {
-      if (!("speechSynthesis" in window) || !text.trim() || playbackId !== activePlaybackId) {
+      if (playbackId !== activePlaybackId) {
+        resolve();
+        return;
+      }
+      setTimeout(resolve, ms);
+    });
+  }
+
+  function playSingleSentence(sentence, rate, playbackId) {
+    return new Promise((resolve) => {
+      const cleaned = sentence.trim();
+      if (!("speechSynthesis" in window) || !cleaned || playbackId !== activePlaybackId) {
         resolve();
         return;
       }
       if (!selectedVoice) pickBestVoice();
 
-      const utter = new SpeechSynthesisUtterance(text.trim());
+      const utter = new SpeechSynthesisUtterance(cleaned);
       if (selectedVoice) utter.voice = selectedVoice;
       utter.lang = "en-US";
       utter.rate = rate;
@@ -113,6 +122,18 @@ window.AudioEngine = (() => {
       utter.onerror = () => resolve();
       window.speechSynthesis.speak(utter);
     });
+  }
+
+  async function playTtsSegment(text, rate, playbackId) {
+    // Split on sentence endings (. ! ?) so each sentence gets a crisp natural breath pause
+    const sentences = text.split(/(?<=[.!?])\s+/).filter(s => s.trim());
+    for (let i = 0; i < sentences.length; i++) {
+      if (playbackId !== activePlaybackId) break;
+      await playSingleSentence(sentences[i], rate, playbackId);
+      if (i < sentences.length - 1) {
+        await wait(320, playbackId);
+      }
+    }
   }
 
   function playPhonemeSegment(phonemeId, rate, playbackId) {
@@ -125,11 +146,11 @@ window.AudioEngine = (() => {
       audio.onended = () => resolve();
       audio.onerror = () => {
         const fallback = PHONEME_FALLBACKS[phonemeId] || phonemeId;
-        playTtsSegment(fallback, rate, playbackId).then(resolve);
+        playSingleSentence(fallback, rate, playbackId).then(resolve);
       };
       audio.play().catch(() => {
         const fallback = PHONEME_FALLBACKS[phonemeId] || phonemeId;
-        playTtsSegment(fallback, rate, playbackId).then(resolve);
+        playSingleSentence(fallback, rate, playbackId).then(resolve);
       });
     });
   }
@@ -137,17 +158,23 @@ window.AudioEngine = (() => {
   async function speak(text, rate = 0.92) {
     stopAll();
     const playbackId = activePlaybackId;
-    const parts = text.split(/(\{phoneme:[a-z0-9_]+\})/gi);
+    const parts = text.split(/(\{phoneme:[a-z0-9_]+\})/gi).filter(p => p && p.trim());
 
-    for (const part of parts) {
+    for (let i = 0; i < parts.length; i++) {
       if (playbackId !== activePlaybackId) break;
-      if (!part) continue;
-
+      const part = parts[i];
       const match = part.match(/^\{phoneme:([a-z0-9_]+)\}$/i);
+
       if (match) {
+        await wait(110, playbackId);
         await playPhonemeSegment(match[1], rate, playbackId);
+        await wait(140, playbackId);
       } else {
         await playTtsSegment(part, rate, playbackId);
+        // If this text block ended with a sentence boundary before a phoneme tag, add full pause
+        if (i < parts.length - 1 && /[.!?]\s*$/.test(part)) {
+          await wait(320, playbackId);
+        }
       }
     }
   }
