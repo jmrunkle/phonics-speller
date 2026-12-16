@@ -2,24 +2,24 @@ window.SpellerEngine = (() => {
   const STORAGE_KEY = "phonics_speller_v4";
 
   const BELT_RANKS = [
-    { stage: 1,  name: "White Belt",         color: "#f8fafc", border: "#94a3b8", text: "#1e293b", stripe: null },
-    { stage: 2,  name: "White-Yellow Belt",  color: "#f8fafc", border: "#ca8a04", text: "#1e293b", stripe: "#facc15" },
-    { stage: 3,  name: "Yellow Belt",        color: "#facc15", border: "#ca8a04", text: "#422006", stripe: null },
-    { stage: 4,  name: "Yellow-Orange Belt", color: "#facc15", border: "#c2410c", text: "#422006", stripe: "#fb923c" },
-    { stage: 5,  name: "Orange Belt",        color: "#fb923c", border: "#c2410c", text: "#431407", stripe: null },
-    { stage: 6,  name: "Orange-Green Belt",  color: "#fb923c", border: "#15803d", text: "#431407", stripe: "#22c55e" },
-    { stage: 7,  name: "Green Belt",         color: "#22c55e", border: "#15803d", text: "#052e16", stripe: null },
-    { stage: 8,  name: "Green-Blue Belt",    color: "#22c55e", border: "#1d4ed8", text: "#052e16", stripe: "#3b82f6" },
-    { stage: 9,  name: "Blue Belt",          color: "#3b82f6", border: "#1d4ed8", text: "#ffffff", stripe: null },
-    { stage: 10, name: "Blue-Purple Belt",   color: "#3b82f6", border: "#6b21a8", text: "#ffffff", stripe: "#a855f7" },
-    { stage: 11, name: "Purple Belt",        color: "#a855f7", border: "#6b21a8", text: "#ffffff", stripe: null },
-    { stage: 12, name: "Purple-Brown Belt",  color: "#a855f7", border: "#451a03", text: "#ffffff", stripe: "#92400e" },
-    { stage: 13, name: "Brown Belt",         color: "#92400e", border: "#451a03", text: "#ffffff", stripe: null },
-    { stage: 14, name: "Brown-Red Belt",     color: "#92400e", border: "#991b1b", text: "#ffffff", stripe: "#ef4444" },
-    { stage: 15, name: "Red Belt",           color: "#ef4444", border: "#991b1b", text: "#ffffff", stripe: null },
-    { stage: 16, name: "Red-Black Belt",     color: "#ef4444", border: "#0f172a", text: "#ffffff", stripe: "#0f172a" },
+    { stage: 1, name: "White Belt", color: "#f8fafc", border: "#94a3b8", text: "#1e293b", stripe: null },
+    { stage: 2, name: "White-Yellow Belt", color: "#f8fafc", border: "#ca8a04", text: "#1e293b", stripe: "#facc15" },
+    { stage: 3, name: "Yellow Belt", color: "#facc15", border: "#ca8a04", text: "#422006", stripe: null },
+    { stage: 4, name: "Yellow-Orange Belt", color: "#facc15", border: "#c2410c", text: "#422006", stripe: "#fb923c" },
+    { stage: 5, name: "Orange Belt", color: "#fb923c", border: "#c2410c", text: "#431407", stripe: null },
+    { stage: 6, name: "Orange-Green Belt", color: "#fb923c", border: "#15803d", text: "#431407", stripe: "#22c55e" },
+    { stage: 7, name: "Green Belt", color: "#22c55e", border: "#15803d", text: "#052e16", stripe: null },
+    { stage: 8, name: "Green-Blue Belt", color: "#22c55e", border: "#1d4ed8", text: "#052e16", stripe: "#3b82f6" },
+    { stage: 9, name: "Blue Belt", color: "#3b82f6", border: "#1d4ed8", text: "#ffffff", stripe: null },
+    { stage: 10, name: "Blue-Purple Belt", color: "#3b82f6", border: "#6b21a8", text: "#ffffff", stripe: "#a855f7" },
+    { stage: 11, name: "Purple Belt", color: "#a855f7", border: "#6b21a8", text: "#ffffff", stripe: null },
+    { stage: 12, name: "Purple-Brown Belt", color: "#a855f7", border: "#451a03", text: "#ffffff", stripe: "#92400e" },
+    { stage: 13, name: "Brown Belt", color: "#92400e", border: "#451a03", text: "#ffffff", stripe: null },
+    { stage: 14, name: "Brown-Red Belt", color: "#92400e", border: "#991b1b", text: "#ffffff", stripe: "#ef4444" },
+    { stage: 15, name: "Red Belt", color: "#ef4444", border: "#991b1b", text: "#ffffff", stripe: null },
+    { stage: 16, name: "Red-Black Belt", color: "#ef4444", border: "#0f172a", text: "#ffffff", stripe: "#0f172a" },
     { stage: 17, name: "1st Dan Black Belt", color: "#1e293b", border: "#000000", text: "#facc15", stripe: "#facc15" },
-    { stage: 18, name: "Master Gold Belt",   color: "#eab308", border: "#854d0e", text: "#ffffff", stripe: "#0f172a" }
+    { stage: 18, name: "Master Gold Belt", color: "#eab308", border: "#854d0e", text: "#ffffff", stripe: "#0f172a" }
   ];
 
   const state = {
@@ -36,8 +36,10 @@ window.SpellerEngine = (() => {
     userSlots: [],
     tilePool: [],
     firstTryCorrectCount: 0,
+    firstTryIndices: new Set(),
     hadErrorOnCurrentWord: false,
-    wordSolved: false
+    wordSolved: false,
+    sessionStarted: false
   };
 
   function shuffle(items) {
@@ -73,7 +75,7 @@ window.SpellerEngine = (() => {
         if (Array.isArray(saved.masteredVocabDecks)) state.masteredVocabDecks = saved.masteredVocabDecks;
         state.currentStageNum = Math.min(state.unlockedStage, window.CURRICULUM.stages.length);
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   function save() {
@@ -112,6 +114,11 @@ window.SpellerEngine = (() => {
     state.sessionWords = shuffle(getStage(stageNum).words);
     state.wordIndex = 0;
     state.firstTryCorrectCount = 0;
+    state.firstTryIndices = new Set();
+    state.hadErrorOnCurrentWord = false;
+    state.wordSolved = false;
+    state.userSlots = [];
+    state.sessionStarted = false;
   }
 
   function selectVocabDeck(deckId) {
@@ -123,6 +130,11 @@ window.SpellerEngine = (() => {
     state.sessionWords = shuffle(deck.words);
     state.wordIndex = 0;
     state.firstTryCorrectCount = 0;
+    state.firstTryIndices = new Set();
+    state.hadErrorOnCurrentWord = false;
+    state.wordSolved = false;
+    state.userSlots = [];
+    state.sessionStarted = false;
   }
 
   function startChallengeFor(targetStageNum) {
@@ -137,6 +149,11 @@ window.SpellerEngine = (() => {
     state.sessionWords = shuffled.slice(0, Math.min(4, shuffled.length));
     state.wordIndex = 0;
     state.firstTryCorrectCount = 0;
+    state.firstTryIndices = new Set();
+    state.hadErrorOnCurrentWord = false;
+    state.wordSolved = false;
+    state.userSlots = [];
+    state.sessionStarted = false;
   }
 
   function startGraduationChallenge() {
@@ -159,6 +176,11 @@ window.SpellerEngine = (() => {
     state.sessionWords = shuffle(sampledWords);
     state.wordIndex = 0;
     state.firstTryCorrectCount = 0;
+    state.firstTryIndices = new Set();
+    state.hadErrorOnCurrentWord = false;
+    state.wordSolved = false;
+    state.userSlots = [];
+    state.sessionStarted = false;
   }
 
   function initWord() {
@@ -167,6 +189,7 @@ window.SpellerEngine = (() => {
     state.activeSlotIdx = 0;
     state.hadErrorOnCurrentWord = false;
     state.wordSolved = false;
+    state.sessionStarted = true;
 
     const tileSet = new Set();
     wordObj.slots.forEach(s => {
@@ -224,7 +247,10 @@ window.SpellerEngine = (() => {
 
     if (errorIndices.length === 0) {
       state.wordSolved = true;
-      if (!state.hadErrorOnCurrentWord) state.firstTryCorrectCount++;
+      if (!state.hadErrorOnCurrentWord) {
+        state.firstTryIndices.add(state.wordIndex);
+        state.firstTryCorrectCount = state.firstTryIndices.size;
+      }
       return { status: "correct", word: wordObj.word };
     } else {
       state.hadErrorOnCurrentWord = true;
@@ -241,8 +267,10 @@ window.SpellerEngine = (() => {
   }
 
   function completeSession() {
+    state.sessionStarted = false;
     const total = state.sessionWords.length;
-    const accuracy = state.firstTryCorrectCount / total;
+    const correct = Math.min(state.firstTryCorrectCount, total);
+    const accuracy = total > 0 ? correct / total : 0;
     const totalStages = window.CURRICULUM.stages.length;
 
     if (state.currentMode === "vocab") {
@@ -255,7 +283,7 @@ window.SpellerEngine = (() => {
       return {
         mode: "vocab",
         deckTitle: deck.title,
-        correct: state.firstTryCorrectCount,
+        correct,
         total,
         pct: Math.round(accuracy * 100),
         passed,
@@ -273,7 +301,7 @@ window.SpellerEngine = (() => {
       return {
         mode: "graduation",
         stageNum: totalStages,
-        correct: state.firstTryCorrectCount,
+        correct,
         total,
         pct: Math.round(accuracy * 100),
         passed,
@@ -304,7 +332,7 @@ window.SpellerEngine = (() => {
     return {
       mode: state.currentMode,
       stageNum: stage.stage,
-      correct: state.firstTryCorrectCount,
+      correct,
       total,
       pct: Math.round(accuracy * 100),
       passed,

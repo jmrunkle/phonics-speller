@@ -24,6 +24,8 @@ window.SpellerUI = (() => {
     tileTray: document.getElementById("tileTray"),
     btnNext: document.getElementById("btnNext"),
     btnClear: document.getElementById("btnClear"),
+    btnStartStage: document.getElementById("btnStartStage"),
+    btnBackToPractice: document.getElementById("btnBackToPractice"),
     summaryTitle: document.getElementById("summaryTitle"),
     beltShowcase: document.getElementById("beltShowcase"),
     summaryText: document.getElementById("summaryText"),
@@ -229,6 +231,31 @@ window.SpellerUI = (() => {
     showView("challenge");
   }
 
+  function handleNextWord() {
+    if (SpellerEngine.state.wordIndex + 1 < SpellerEngine.state.sessionWords.length) {
+      SpellerEngine.state.wordIndex++;
+      startWord();
+    } else {
+      showSummary();
+    }
+  }
+
+  function showPracticeView() {
+    renderBoard();
+    if (SpellerEngine.state.wordSolved) {
+      const wordObj = SpellerEngine.getWord();
+      setFeedback(`Awesome! You spelled "${wordObj.word}"!`, "success");
+      els.btnClear.classList.add("hidden");
+      const isLastWord = SpellerEngine.state.wordIndex + 1 >= SpellerEngine.state.sessionWords.length;
+      els.btnNext.textContent = isLastWord ? "Finish ➔" : "Next Word ➔";
+      els.btnNext.classList.remove("hidden");
+    } else {
+      els.btnClear.classList.remove("hidden");
+      els.btnNext.classList.add("hidden");
+    }
+    showView("practice");
+  }
+
   function openRuleCard(autoSpeak = false) {
     const st = SpellerEngine.getStage();
     const belt = SpellerEngine.getBeltForStage(st.stage);
@@ -238,6 +265,31 @@ window.SpellerUI = (() => {
     els.ruleExamples.innerHTML = st.examples.map(ex =>
       `<div class="example-chip">${ex.html}<div class="example-note">${ex.note}</div></div>`
     ).join("");
+
+    if (SpellerEngine.state.sessionStarted) {
+      if (SpellerEngine.state.wordSolved) {
+        const isLastWord = SpellerEngine.state.wordIndex + 1 >= SpellerEngine.state.sessionWords.length;
+        els.btnStartStage.textContent = isLastWord ? "Finish ➔" : "Next Word ➔";
+        els.btnStartStage.onclick = handleNextWord;
+        if (els.btnBackToPractice) {
+          els.btnBackToPractice.classList.remove("hidden");
+          els.btnBackToPractice.onclick = () => showPracticeView();
+        }
+      } else {
+        els.btnStartStage.textContent = "Resume Practice ▶";
+        els.btnStartStage.onclick = () => showPracticeView();
+        if (els.btnBackToPractice) {
+          els.btnBackToPractice.classList.add("hidden");
+        }
+      }
+    } else {
+      els.btnStartStage.textContent = "Start Practice ▶";
+      els.btnStartStage.onclick = () => startWord();
+      if (els.btnBackToPractice) {
+        els.btnBackToPractice.classList.add("hidden");
+      }
+    }
+
     showView("rule");
     if (autoSpeak) AudioEngine.speak(st.rule_speech, 0.94);
   }
@@ -565,7 +617,6 @@ window.SpellerUI = (() => {
     }
 
     document.getElementById("btnSpeakRule").onclick = () => AudioEngine.speak(SpellerEngine.getStage().rule_speech, 0.94);
-    document.getElementById("btnStartStage").onclick = () => startWord();
     document.getElementById("btnShowRule").onclick = () => {
       if (SpellerEngine.state.currentMode === "vocab") {
         openDojoPicker(els.dojoSearch ? els.dojoSearch.value : "");
@@ -597,14 +648,7 @@ window.SpellerUI = (() => {
       setFeedback("Drag or tap tiles into the sound boxes.", "neutral");
       renderBoard();
     };
-    els.btnNext.onclick = () => {
-      if (SpellerEngine.state.wordIndex + 1 < SpellerEngine.state.sessionWords.length) {
-        SpellerEngine.state.wordIndex++;
-        startWord();
-      } else {
-        showSummary();
-      }
-    };
+    els.btnNext.onclick = handleNextWord;
 
     document.getElementById("btnRetryStage").onclick = () => {
       if (SpellerEngine.state.currentMode === "vocab") {
