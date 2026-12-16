@@ -22,7 +22,6 @@ window.SpellerUI = (() => {
     elkoninRow: document.getElementById("elkoninRow"),
     feedbackBox: document.getElementById("feedbackBox"),
     tileTray: document.getElementById("tileTray"),
-    btnCheck: document.getElementById("btnCheck"),
     btnNext: document.getElementById("btnNext"),
     btnClear: document.getElementById("btnClear"),
     summaryTitle: document.getElementById("summaryTitle"),
@@ -274,7 +273,6 @@ window.SpellerUI = (() => {
     }
 
     setFeedback("Drag or tap tiles into the sound boxes.", "neutral");
-    els.btnCheck.classList.remove("hidden");
     els.btnClear.classList.remove("hidden");
     els.btnNext.classList.add("hidden");
 
@@ -445,7 +443,6 @@ window.SpellerUI = (() => {
       renderBoard();
       setFeedback(`Awesome! You spelled "${res.word}"!`, "success");
       AudioEngine.speak(`Great job! ${res.word}.`, 0.95);
-      els.btnCheck.classList.add("hidden");
       els.btnClear.classList.add("hidden");
       const isLastWord = SpellerEngine.state.wordIndex + 1 >= SpellerEngine.state.sessionWords.length;
       els.btnNext.textContent = isLastWord ? "Finish ➔" : "Next Word ➔";
@@ -600,7 +597,6 @@ window.SpellerUI = (() => {
       setFeedback("Drag or tap tiles into the sound boxes.", "neutral");
       renderBoard();
     };
-    els.btnCheck.onclick = () => runCheck();
     els.btnNext.onclick = () => {
       if (SpellerEngine.state.wordIndex + 1 < SpellerEngine.state.sessionWords.length) {
         SpellerEngine.state.wordIndex++;
