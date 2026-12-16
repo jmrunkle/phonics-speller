@@ -562,6 +562,307 @@
       font-weight: 600;
     }
 
+    .dojo-animal-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 1.2rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #ffffff;
+      border: 1.5px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .dojo-animal-pill.earned {
+      border-color: #86efac;
+      background: #f0fdf4;
+    }
+
+    .dojo-animal-pill.locked {
+      opacity: 0.75;
+      background: #f8fafc;
+    }
+
+    .dojo-card-reward-label {
+      font-size: 0.78rem;
+      font-weight: 700;
+      margin-top: 4px;
+    }
+
+    /* ANIMAL REWARD CELEBRATION & COLLECTION */
+    .reward-celebration-box {
+      margin: 16px auto;
+      padding: 18px 24px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, #fef9c3 0%, #ecfdf5 100%);
+      border: 2px solid #86efac;
+      box-shadow: 0 4px 16px rgba(34, 197, 94, 0.15);
+      animation: popBounce 0.4s ease-out;
+    }
+
+    @keyframes popBounce {
+      0% {
+        transform: scale(0.85);
+        opacity: 0;
+      }
+
+      70% {
+        transform: scale(1.05);
+      }
+
+      100% {
+        transform: scale(1);
+        opacity: 1;
+      }
+    }
+
+    .reward-sparkle {
+      font-size: 1.2rem;
+      letter-spacing: 4px;
+      margin-bottom: 4px;
+    }
+
+    .reward-emoji-large {
+      font-size: 3.5rem;
+      line-height: 1.1;
+      margin: 6px 0;
+      animation: gentleWiggle 1.5s infinite ease-in-out;
+    }
+
+    @keyframes gentleWiggle {
+
+      0%,
+      100% {
+        transform: rotate(0deg);
+      }
+
+      25% {
+        transform: rotate(-6deg);
+      }
+
+      75% {
+        transform: rotate(6deg);
+      }
+    }
+
+    .reward-congrats {
+      font-size: 0.8rem;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      color: #15803d;
+      text-transform: uppercase;
+    }
+
+    .reward-animal-name {
+      font-size: 1.35rem;
+      font-weight: 800;
+      color: #166534;
+      margin: 2px 0 4px 0;
+    }
+
+    .reward-animal-sub {
+      font-size: 0.85rem;
+      color: #15803d;
+      font-weight: 600;
+    }
+
+    .reward-badge-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 18px;
+      border-radius: 12px;
+      background: #f0fdf4;
+      border: 1.5px solid #86efac;
+      margin-top: 12px;
+      text-align: left;
+    }
+
+    .reward-badge-pill.locked {
+      background: #fffbeb;
+      border-color: #fde68a;
+    }
+
+    .badge-pill {
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: #dbeafe;
+      color: #1e40af;
+      font-size: 0.78rem;
+      font-weight: 800;
+    }
+
+    .collection-summary-bar {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 16px;
+      background: #ffffff;
+      border: 1.5px solid var(--border);
+      padding: 10px 18px;
+      border-radius: 14px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+
+    .collection-stats {
+      font-size: 0.95rem;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .collection-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      width: 100%;
+    }
+
+    .collection-filter-pills {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .filter-pill {
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1.5px solid var(--border);
+      background: var(--card);
+      font-weight: 700;
+      font-size: 0.82rem;
+      cursor: pointer;
+      color: var(--text);
+      transition: all 0.15s;
+    }
+
+    .filter-pill:hover {
+      border-color: var(--primary);
+    }
+
+    .filter-pill.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+
+    .collection-search-input {
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border);
+      font-size: 0.9rem;
+      flex: 1;
+      max-width: 260px;
+    }
+
+    .collection-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+      gap: 10px;
+      max-height: 440px;
+      overflow-y: auto;
+      padding: 4px;
+      width: 100%;
+    }
+
+    .collection-card {
+      border-radius: 14px;
+      padding: 12px 6px;
+      text-align: center;
+      transition: all 0.15s;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 120px;
+      border: 1.5px solid var(--border);
+      background: #ffffff;
+      outline: none;
+    }
+
+    .collection-card.unlocked {
+      border-color: #86efac;
+      background: #f0fdf4;
+      box-shadow: 0 2px 6px rgba(34, 197, 94, 0.08);
+    }
+
+    .collection-card.unlocked:hover {
+      transform: translateY(-2px);
+      border-color: var(--success);
+      box-shadow: 0 4px 12px rgba(34, 197, 94, 0.18);
+    }
+
+    .collection-card.locked {
+      background: #f8fafc;
+      border: 1.5px dashed #cbd5e1;
+      opacity: 0.7;
+    }
+
+    .collection-card.locked:hover {
+      opacity: 0.95;
+      border-color: #94a3b8;
+    }
+
+    .collection-card-emoji {
+      font-size: 2.3rem;
+      line-height: 1;
+      margin: 4px 0;
+      transition: transform 0.15s;
+    }
+
+    .collection-card:hover .collection-card-emoji {
+      transform: scale(1.1);
+    }
+
+    .collection-card.locked .collection-card-emoji {
+      filter: grayscale(1) opacity(0.35);
+    }
+
+    .collection-card-name {
+      font-weight: 800;
+      font-size: 0.8rem;
+      color: var(--text);
+      line-height: 1.2;
+    }
+
+    .collection-card.locked .collection-card-name {
+      color: #64748b;
+    }
+
+    .collection-card-lesson {
+      font-size: 0.68rem;
+      color: var(--muted);
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
+    }
+
+    .collection-card-status {
+      font-size: 0.68rem;
+      font-weight: 700;
+      border-radius: 999px;
+      padding: 1px 6px;
+      margin-top: 2px;
+    }
+
+    .collection-card.unlocked .collection-card-status {
+      background: #dcfce7;
+      color: #166534;
+    }
+
+    .collection-card.locked .collection-card-status {
+      background: #e2e8f0;
+      color: #64748b;
+    }
+
     .elkonin-box.silent-box {
       border-style: dashed;
       background: #f1f5f9;
@@ -650,9 +951,23 @@
         style="background:#fef3c7;color:#92400e;"
       >🎓 Post-Graduation Dojo</div>
       <h1 class="rule-title">McGuffey's Eclectic Speller</h1>
-      <p style="color:var(--muted);margin-top:-6px;margin-bottom:16px;">
+      <p style="color:var(--muted);margin-top:-6px;margin-bottom:14px;">
         Choose a lesson half to practice. Every word still coaches you using your 18 Master Belt rules!
       </p>
+      <div style="display:flex;justify-content:center;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap;">
+        <button
+          type="button"
+          class="btn btn-secondary"
+          id="btnOpenCollection"
+          style="display:inline-flex;align-items:center;gap:8px;font-weight:700;border-color:#86efac;background:#f0fdf4;"
+        >
+          <span>🐾 Animal Collection</span>
+          <span
+            id="dojoCollectionCount"
+            class="badge-pill"
+          >0 / 123</span>
+        </button>
+      </div>
       <input
         type="search"
         id="dojoSearch"
@@ -663,6 +978,90 @@
         id="dojoDeckGrid"
         class="dojo-grid"
       ></div>
+    </section>
+
+    <!-- VIEW 1C: ANIMAL REWARDS COLLECTION -->
+    <section
+      id="collectionView"
+      class="hidden"
+    >
+      <div
+        class="rule-badge"
+        style="background:#fef3c7;color:#92400e;"
+      >🐾 Animal Sanctuary</div>
+      <h1 class="rule-title">My Animal Collection</h1>
+      <p style="color:var(--muted);margin-top:-6px;margin-bottom:12px;">
+        Collect one unicode emoji animal for every Dojo lesson half you complete!
+      </p>
+
+      <div class="collection-summary-bar">
+        <div class="collection-stats">
+          <span>🐾 <strong>Collected:</strong></span>
+          <span
+            id="collectionProgressText"
+            style="font-weight:800;color:var(--primary-dark);"
+          >0 of 123</span>
+          <span
+            id="collectionPercentText"
+            style="color:var(--muted);font-weight:700;"
+          >(0%)</span>
+        </div>
+        <div
+          class="progress-wrap"
+          style="max-width:240px;height:12px;margin:0;"
+        >
+          <div
+            class="progress-fill"
+            id="collectionProgressFill"
+            style="width:0%;"
+          ></div>
+        </div>
+      </div>
+
+      <div class="collection-controls">
+        <div class="collection-filter-pills">
+          <button
+            type="button"
+            class="filter-pill active"
+            data-filter="all"
+            id="filterAll"
+          >All (123)</button>
+          <button
+            type="button"
+            class="filter-pill"
+            data-filter="collected"
+            id="filterCollected"
+          >Collected (0)</button>
+          <button
+            type="button"
+            class="filter-pill"
+            data-filter="locked"
+            id="filterLocked"
+          >Locked (123)</button>
+        </div>
+        <input
+          type="search"
+          id="collectionSearch"
+          placeholder="Search animals or lessons..."
+          class="collection-search-input"
+        />
+      </div>
+
+      <div
+        id="collectionGrid"
+        class="collection-grid"
+      ></div>
+
+      <div
+        class="action-row"
+        style="margin-top:18px;"
+      >
+        <button
+          type="button"
+          class="btn btn-secondary"
+          id="btnBackFromCollection"
+        >← Back to Dojo Lessons</button>
+      </div>
     </section>
 
     <!-- VIEW 2: SKIP-AHEAD CHALLENGE PROMPT -->
@@ -779,6 +1178,10 @@
           id="btnRetryStage"
         >Practice Stage Again</button>
         <button
+          class="btn btn-secondary hidden"
+          id="btnViewCollectionSummary"
+        >🐾 Animal Collection</button>
+        <button
           class="btn btn-success hidden"
           id="btnNextStage"
         >Start Next Stage ➔</button>
@@ -807,6 +1210,7 @@
   </div>
 
   <script src="data/curriculum.js"></script>
+  <script src="data/animals.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/ui.js"></script>

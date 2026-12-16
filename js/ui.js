@@ -29,7 +29,20 @@ window.SpellerUI = (() => {
     summaryTitle: document.getElementById("summaryTitle"),
     beltShowcase: document.getElementById("beltShowcase"),
     summaryText: document.getElementById("summaryText"),
-    btnNextStage: document.getElementById("btnNextStage")
+    btnNextStage: document.getElementById("btnNextStage"),
+    collectionView: document.getElementById("collectionView"),
+    collectionGrid: document.getElementById("collectionGrid"),
+    collectionProgressText: document.getElementById("collectionProgressText"),
+    collectionPercentText: document.getElementById("collectionPercentText"),
+    collectionProgressFill: document.getElementById("collectionProgressFill"),
+    collectionSearch: document.getElementById("collectionSearch"),
+    filterAll: document.getElementById("filterAll"),
+    filterCollected: document.getElementById("filterCollected"),
+    filterLocked: document.getElementById("filterLocked"),
+    btnOpenCollection: document.getElementById("btnOpenCollection"),
+    btnBackFromCollection: document.getElementById("btnBackFromCollection"),
+    dojoCollectionCount: document.getElementById("dojoCollectionCount"),
+    btnViewCollectionSummary: document.getElementById("btnViewCollectionSummary")
   };
 
   let draggedGrapheme = null;
@@ -83,6 +96,7 @@ window.SpellerUI = (() => {
     AudioEngine.stopAll();
     els.ruleView.classList.toggle("hidden", name !== "rule");
     if (els.dojoView) els.dojoView.classList.toggle("hidden", name !== "dojo");
+    if (els.collectionView) els.collectionView.classList.toggle("hidden", name !== "collection");
     els.challengeView.classList.toggle("hidden", name !== "challenge");
     els.practiceView.classList.toggle("hidden", name !== "practice");
     els.summaryView.classList.toggle("hidden", name !== "summary");
@@ -152,10 +166,26 @@ window.SpellerUI = (() => {
       }
     };
     els.stagePills.appendChild(gradBtn);
+
+    if (graduated) {
+      const earnedCount = SpellerEngine.getEarnedAnimalsCount();
+      const collBtn = document.createElement("button");
+      collBtn.className = "stage-pill" + (currentMode === "collection" ? " active" : "");
+      collBtn.innerHTML = `🐾 ${earnedCount}`;
+      collBtn.title = `Animal Collection (${earnedCount} / 123 collected)`;
+      collBtn.onclick = () => openCollectionView();
+      els.stagePills.appendChild(collBtn);
+    }
   }
 
   async function openDojoPicker(filterText = "") {
     showView("dojo");
+    const earnedCount = SpellerEngine.getEarnedAnimalsCount();
+    const totalAnimals = (window.DOJO_ANIMALS || []).length || 123;
+    if (els.dojoCollectionCount) {
+      els.dojoCollectionCount.textContent = `${earnedCount} / ${totalAnimals}`;
+    }
+
     if (!window.MCGUFFEY_INDEX && els.dojoDeckGrid) {
       els.dojoDeckGrid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:var(--muted);padding:24px;">Loading McGuffey lessons...</div>`;
     }
@@ -191,12 +221,21 @@ window.SpellerUI = (() => {
 
     filtered.forEach(deck => {
       const isDone = mastered.includes(deck.id);
+      const animal = SpellerEngine.getAnimalReward(deck.id);
       const card = document.createElement("button");
       card.type = "button";
       card.className = "dojo-card" + (isDone ? " mastered" : "");
       card.innerHTML = `
-        <div class="dojo-card-title">${isDone ? "✓ " : ""}${deck.title}</div>
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+          <div class="dojo-card-title">${isDone ? "✓ " : ""}${deck.title}</div>
+          <span class="dojo-animal-pill ${isDone ? 'earned' : 'locked'}" title="${isDone ? 'Earned: ' + animal.name : 'Reward: ' + animal.name}">
+            ${animal.emoji} <span style="font-size:0.75rem;font-weight:700;">${isDone ? '✓' : ''}</span>
+          </span>
+        </div>
         <div class="dojo-card-meta">${deck.description || ""} • ${deck.wordCount} words</div>
+        <div class="dojo-card-reward-label">
+          ${isDone ? `<span style="color:var(--success);font-weight:700;">🐾 ${animal.name} (Collected)</span>` : `<span style="color:var(--muted);">Reward: ${animal.emoji} ${animal.name}</span>`}
+        </div>
       `;
       card.onclick = () => {
         if (deck.chunk) {
@@ -211,6 +250,107 @@ window.SpellerUI = (() => {
     });
   }
 
+  let currentCollectionFilter = "all";
+
+  async function openCollectionView(filter = currentCollectionFilter, searchText = "") {
+    showView("collection");
+    currentCollectionFilter = filter;
+    renderStagePills();
+    await ensureMcguffeyManifest();
+
+    const allRewards = SpellerEngine.getAllAnimalRewards();
+    const total = allRewards.length;
+    const earnedCount = SpellerEngine.getEarnedAnimalsCount();
+    const pct = total > 0 ? Math.round((earnedCount / total) * 100) : 0;
+
+    if (els.collectionProgressText) {
+      els.collectionProgressText.textContent = `${earnedCount} of ${total}`;
+    }
+    if (els.collectionPercentText) {
+      els.collectionPercentText.textContent = `(${pct}%)`;
+    }
+    if (els.collectionProgressFill) {
+      els.collectionProgressFill.style.width = `${pct}%`;
+    }
+
+    if (els.filterAll) els.filterAll.textContent = `All (${total})`;
+    if (els.filterCollected) els.filterCollected.textContent = `Collected (${earnedCount})`;
+    if (els.filterLocked) els.filterLocked.textContent = `Locked (${total - earnedCount})`;
+
+    [els.filterAll, els.filterCollected, els.filterLocked].forEach(btn => {
+      if (btn) btn.classList.toggle("active", btn.dataset.filter === currentCollectionFilter);
+    });
+
+    if (!els.collectionGrid) return;
+    els.collectionGrid.innerHTML = "";
+
+    const query = (searchText || (els.collectionSearch ? els.collectionSearch.value : "")).trim().toLowerCase();
+
+    const filtered = allRewards.filter(item => {
+      if (currentCollectionFilter === "collected" && !item.unlocked) return false;
+      if (currentCollectionFilter === "locked" && item.unlocked) return false;
+      if (query) {
+        const matchesName = item.name.toLowerCase().includes(query);
+        const matchesDeck = item.deckTitle.toLowerCase().includes(query);
+        if (!matchesName && !matchesDeck) return false;
+      }
+      return true;
+    });
+
+    if (!filtered.length) {
+      els.collectionGrid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:var(--muted);padding:30px;">No animals found matching your search.</div>`;
+      return;
+    }
+
+    filtered.forEach(item => {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "collection-card " + (item.unlocked ? "unlocked" : "locked");
+      card.setAttribute("title", item.unlocked ? `${item.name} (Collected from ${item.deckTitle})` : `${item.name} (Locked: Complete ${item.deckTitle})`);
+
+      card.innerHTML = `
+        <div class="collection-card-emoji">${item.unlocked ? item.emoji : '🔒'}</div>
+        <div class="collection-card-name">${item.unlocked ? item.name : '???'}</div>
+        <div class="collection-card-lesson" title="${item.deckTitle}">${item.deckTitle}</div>
+        <span class="collection-card-status">${item.unlocked ? '✓ Earned' : 'Practice ▶'}</span>
+      `;
+
+      card.onclick = async () => {
+        if (item.unlocked) {
+          AudioEngine.speak(`${item.name}! Collected from ${item.deckTitle}!`, 0.95);
+        } else {
+          AudioEngine.speak(`${item.name}! Practice ${item.deckTitle} to collect!`, 0.95);
+          await startLessonByDeckId(item.deckId);
+        }
+      };
+
+      els.collectionGrid.appendChild(card);
+    });
+  }
+
+  async function startLessonByDeckId(deckId) {
+    const shardedDecks = await ensureMcguffeyManifest();
+    const builtinDecks = (window.CURRICULUM.vocabulary || [])
+      .filter(d => !d.id.startsWith("mcguffey_"))
+      .map(d => ({
+        id: d.id,
+        title: d.title,
+        description: d.description,
+        wordCount: d.words.length,
+        chunk: null
+      }));
+    const allDecks = [...builtinDecks, ...shardedDecks];
+    const target = allDecks.find(d => d.id === deckId);
+    if (!target) return;
+    if (target.chunk) {
+      loadAndStartMcguffeyDeck(target);
+    } else {
+      SpellerEngine.selectVocabDeck(target.id);
+      renderStagePills();
+      startWord();
+    }
+  }
+
   function openChallengePrompt(targetStageNum) {
     pendingChallengeTarget = targetStageNum;
     const prereqNum = targetStageNum - 1;
@@ -218,8 +358,8 @@ window.SpellerUI = (() => {
     const belt = SpellerEngine.getBeltForStage(prereqNum);
 
     els.challengeTitle.textContent = `Jump Straight to Stage ${targetStageNum}?`;
-    els.challengeDesc.innerHTML = `Prove you already know <strong>Stage ${prereqNum} (${prereqStage.title})</strong>! Spell <strong>4 quick words</strong> with at least 3 right on the first try to earn your <strong>${belt.name}</strong> and unlock Stage ${targetStageNum} immediately.`;
-    els.btnBeginChallenge.textContent = "Start 4-Word Skip Test ▶";
+    els.challengeDesc.innerHTML = `Prove you already know <strong>Stage ${prereqNum} (${prereqStage.title})</strong>! Spell <strong>6 quick words</strong> (4 stage rule words + 2 review words), getting 100% on the rule words to earn your <strong>${belt.name}</strong> and unlock Stage ${targetStageNum} immediately.`;
+    els.btnBeginChallenge.textContent = "Start 6-Word Skip Test ▶";
     showView("challenge");
   }
 
@@ -283,7 +423,7 @@ window.SpellerUI = (() => {
         }
       }
     } else {
-      els.btnStartStage.textContent = "Start Practice ▶";
+      els.btnStartStage.textContent = SpellerEngine.state.isRetake ? "Start 6-Word Review ▶" : "Start Practice ▶";
       els.btnStartStage.onclick = () => startWord();
       if (els.btnBackToPractice) {
         els.btnBackToPractice.classList.add("hidden");
@@ -321,7 +461,12 @@ window.SpellerUI = (() => {
       btnShowRule.textContent = "❓ Rule";
       btnShowRule.title = "Review this stage's spelling rule";
       btnShowRule.classList.remove("hidden");
-      els.modeBadge.classList.add("hidden");
+      if (SpellerEngine.state.isRetake) {
+        els.modeBadge.textContent = `🔄 Stage ${currentStageNum} Review`;
+        els.modeBadge.classList.remove("hidden");
+      } else {
+        els.modeBadge.classList.add("hidden");
+      }
     }
 
     setFeedback("Drag or tap tiles into the sound boxes.", "neutral");
@@ -519,13 +664,61 @@ window.SpellerUI = (() => {
 
     if (res.mode === "vocab") {
       els.beltShowcase.classList.add("hidden");
+      const animal = res.animal;
+      let animalHtml = "";
+      if (res.passed) {
+        if (res.newlyEarnedAnimal) {
+          animalHtml = `
+            <div class="reward-celebration-box">
+              <div class="reward-sparkle">✨ 🐾 ✨</div>
+              <div class="reward-emoji-large">${animal.emoji}</div>
+              <div class="reward-congrats">NEW ANIMAL REWARD UNLOCKED!</div>
+              <div class="reward-animal-name">${animal.name}</div>
+              <div class="reward-animal-sub">Added to your Animal Collection!</div>
+            </div>
+          `;
+          AudioEngine.speak(`Awesome job! You earned the ${animal.name} reward!`, 0.95);
+        } else {
+          animalHtml = `
+            <div class="reward-badge-pill">
+              <span style="font-size:1.8rem;">${animal.emoji}</span>
+              <div>
+                <strong style="font-size:1.05rem;">${animal.name}</strong>
+                <div style="font-size:0.8rem;color:var(--success);font-weight:700;">✓ Already in your collection</div>
+              </div>
+            </div>
+          `;
+          AudioEngine.speak("Great job practicing your Dojo vocabulary words!", 0.95);
+        }
+      } else {
+        animalHtml = `
+          <div class="reward-badge-pill locked">
+            <span style="font-size:1.8rem;opacity:0.4;">${animal.emoji}</span>
+            <div>
+              <strong style="font-size:1.05rem;color:var(--muted);">${animal.name}</strong>
+              <div style="font-size:0.8rem;color:var(--warn);font-weight:700;">Score 80% or higher to collect this animal!</div>
+            </div>
+          </div>
+        `;
+        AudioEngine.speak("Good practice! Try again to earn this animal reward!", 0.95);
+      }
+
       els.summaryTitle.textContent = `${res.deckTitle} Complete! (${res.pct}%)`;
-      els.summaryText.innerHTML = `You spelled <strong>${res.correct} out of ${res.total}</strong> vocabulary words right on the first try!`;
+      els.summaryText.innerHTML = `
+        <p style="margin-top:0;">You spelled <strong>${res.correct} out of ${res.total}</strong> vocabulary words right on the first try!</p>
+        ${animalHtml}
+      `;
       els.btnNextStage.textContent = "Back to Dojo Lessons ➔";
       els.btnNextStage.classList.remove("hidden");
+      if (els.btnViewCollectionSummary) {
+        els.btnViewCollectionSummary.classList.remove("hidden");
+      }
       showView("summary");
-      AudioEngine.speak("Great job practicing your Dojo vocabulary words!", 0.95);
       return;
+    }
+
+    if (els.btnViewCollectionSummary) {
+      els.btnViewCollectionSummary.classList.add("hidden");
     }
 
     els.btnNextStage.textContent = "Start Next Stage ➔";
@@ -561,9 +754,15 @@ window.SpellerUI = (() => {
       els.beltShowcase.classList.add("hidden");
       els.btnNextStage.classList.add("hidden");
       els.summaryTitle.textContent = `Not Quite Yet (${res.pct}%)`;
-      els.summaryText.innerHTML = res.mode === "graduation"
-        ? `You got <strong>${res.correct} out of ${res.total}</strong> on the Graduation Exam. Practice any stage rules you missed and try again!`
-        : `You got <strong>${res.correct} out of ${res.total}</strong> on the first try. Score <strong>80%</strong> or higher to earn your <strong>${res.belt.name}</strong>!`;
+      if (res.mode === "graduation") {
+        els.summaryText.innerHTML = `You got <strong>${res.correct} out of ${res.total}</strong> on the Graduation Exam. Practice any stage rules you missed and try again!`;
+      } else if (res.mode === "challenge") {
+        els.summaryText.innerHTML = `You got <strong>${res.correct} out of ${res.total}</strong> (${res.ruleWordsCorrect}/${res.ruleWordsTotal} rule words). Skip tests require <strong>100%</strong> on the stage rule words. Review the lesson and try again!`;
+      } else if (res.isRetake) {
+        els.summaryText.innerHTML = `You got <strong>${res.correct} out of ${res.total}</strong> (${res.ruleWordsCorrect}/${res.ruleWordsTotal} rule words). Re-takes require <strong>100%</strong> on the stage rule words to earn your <strong>${res.belt.name}</strong>!`;
+      } else {
+        els.summaryText.innerHTML = `You got <strong>${res.correct} out of ${res.total}</strong> on the first try. Score <strong>80%</strong> (at least 8 of 10) to earn your <strong>${res.belt.name}</strong>! Your next attempt will be a 6-word review challenge.`;
+      }
     }
 
     showView("summary");
@@ -614,6 +813,28 @@ window.SpellerUI = (() => {
 
     if (els.dojoSearch) {
       els.dojoSearch.oninput = () => openDojoPicker(els.dojoSearch.value);
+    }
+
+    if (els.btnOpenCollection) {
+      els.btnOpenCollection.onclick = () => openCollectionView();
+    }
+    if (els.btnBackFromCollection) {
+      els.btnBackFromCollection.onclick = () => openDojoPicker(els.dojoSearch ? els.dojoSearch.value : "");
+    }
+    if (els.btnViewCollectionSummary) {
+      els.btnViewCollectionSummary.onclick = () => openCollectionView();
+    }
+    if (els.filterAll) {
+      els.filterAll.onclick = () => openCollectionView("all");
+    }
+    if (els.filterCollected) {
+      els.filterCollected.onclick = () => openCollectionView("collected");
+    }
+    if (els.filterLocked) {
+      els.filterLocked.onclick = () => openCollectionView("locked");
+    }
+    if (els.collectionSearch) {
+      els.collectionSearch.oninput = () => openCollectionView(currentCollectionFilter, els.collectionSearch.value);
     }
 
     document.getElementById("btnSpeakRule").onclick = () => AudioEngine.speak(SpellerEngine.getStage().rule_speech, 0.94);
