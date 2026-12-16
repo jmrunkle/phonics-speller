@@ -447,6 +447,8 @@ window.SpellerUI = (() => {
       AudioEngine.speak(`Great job! ${res.word}.`, 0.95);
       els.btnCheck.classList.add("hidden");
       els.btnClear.classList.add("hidden");
+      const isLastWord = SpellerEngine.state.wordIndex + 1 >= SpellerEngine.state.sessionWords.length;
+      els.btnNext.textContent = isLastWord ? "Finish ➔" : "Next Word ➔";
       els.btnNext.classList.remove("hidden");
     } else {
       renderBoard(res.errorIndices);
