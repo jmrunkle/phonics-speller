@@ -41,7 +41,8 @@ window.SpellerEngine = (() => {
     firstTryIndices: new Set(),
     hadErrorOnCurrentWord: false,
     wordSolved: false,
-    sessionStarted: false
+    sessionStarted: false,
+    revealedPhonemeSlots: new Set()
   };
 
   function shuffle(items) {
@@ -320,6 +321,7 @@ window.SpellerEngine = (() => {
     state.hadErrorOnCurrentWord = false;
     state.wordSolved = false;
     state.sessionStarted = true;
+    state.revealedPhonemeSlots = new Set();
 
     const tileSet = new Set();
     wordObj.slots.forEach(s => {
@@ -369,13 +371,14 @@ window.SpellerEngine = (() => {
     wordObj.slots.forEach((slot, idx) => {
       if (state.userSlots[idx] !== slot.grapheme) {
         errorIndices.push(idx);
+        state.revealedPhonemeSlots.add(idx);
         if (!hintObj) {
           if (slot.hint_key && window.CURRICULUM.hints[slot.hint_key]) {
             hintObj = window.CURRICULUM.hints[slot.hint_key];
           } else {
             hintObj = {
-              display: `Listen closely to sound #${idx + 1} (${slot.label}). Tap 👂 under that box to hear it again.`,
-              speech: `Listen closely to sound number ${idx + 1}. Tap the ear button under that box to hear it again.`
+              display: `Listen closely to sound #${idx + 1} (${slot.label}). Tap 🔊 under that box to hear it again.`,
+              speech: `Listen closely to sound number ${idx + 1}. Tap the sound button under that box to hear it again.`
             };
           }
         }

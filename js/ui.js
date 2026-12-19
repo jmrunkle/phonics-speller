@@ -488,7 +488,7 @@ window.SpellerUI = (() => {
 
   function renderBoard(errorIndices = []) {
     const wordObj = SpellerEngine.getWord();
-    const { userSlots, activeSlotIdx, wordSolved, tilePool } = SpellerEngine.state;
+    const { userSlots, activeSlotIdx, wordSolved, tilePool, revealedPhonemeSlots } = SpellerEngine.state;
 
     // Clear any existing Magic-E arc before re-rendering
     const oldArc = document.querySelector(".magic-e-bridge");
@@ -545,9 +545,12 @@ window.SpellerUI = (() => {
         silentTag.title = "Silent letter — makes no sound of its own";
         col.appendChild(silentTag);
       } else {
+        const isRevealed = revealedPhonemeSlots && revealedPhonemeSlots.has(idx);
         const earBtn = document.createElement("button");
         earBtn.className = "phoneme-ear";
-        earBtn.textContent = `👂 ${slot.label}`;
+        earBtn.textContent = isRevealed ? `🔊 ${slot.label}` : "🔊";
+        earBtn.title = isRevealed ? `Hear sound ${slot.label}` : "Hear this sound";
+        earBtn.setAttribute("aria-label", isRevealed ? `Hear sound ${slot.label}` : `Hear sound ${idx + 1}`);
         earBtn.onclick = () => AudioEngine.speakPhoneme(slot);
         col.appendChild(earBtn);
       }
