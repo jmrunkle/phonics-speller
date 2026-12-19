@@ -105,10 +105,14 @@ window.AudioEngine = (() => {
     });
   }
 
+  function hasSpeakableText(text) {
+    return /[\p{L}\p{N}]/u.test(text);
+  }
+
   function playSingleSentence(sentence, rate, playbackId) {
     return new Promise((resolve) => {
       const cleaned = sentence.trim();
-      if (!("speechSynthesis" in window) || !cleaned || playbackId !== activePlaybackId) {
+      if (!("speechSynthesis" in window) || !cleaned || !hasSpeakableText(cleaned) || playbackId !== activePlaybackId) {
         resolve();
         return;
       }
