@@ -326,6 +326,13 @@ window.SpellerEngine = (() => {
       tileSet.add(s.grapheme);
       (s.distractors || []).forEach(d => tileSet.add(d));
     });
+    Array.from(tileSet).forEach(tile => {
+      if (tile.length > 1 && /^[a-z]+$/i.test(tile)) {
+        for (const ch of tile) {
+          tileSet.add(ch);
+        }
+      }
+    });
     state.tilePool = shuffle(Array.from(tileSet));
   }
 
