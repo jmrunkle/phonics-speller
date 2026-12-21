@@ -42,11 +42,21 @@ window.SpellerUI = (() => {
     btnOpenCollection: document.getElementById("btnOpenCollection"),
     btnBackFromCollection: document.getElementById("btnBackFromCollection"),
     dojoCollectionCount: document.getElementById("dojoCollectionCount"),
-    btnViewCollectionSummary: document.getElementById("btnViewCollectionSummary")
+    btnViewCollectionSummary: document.getElementById("btnViewCollectionSummary"),
+    btnProfilePicker: document.getElementById("btnProfilePicker"),
+    profileModal: document.getElementById("profileModal"),
+    btnCloseProfileModal: document.getElementById("btnCloseProfileModal"),
+    profileList: document.getElementById("profileList"),
+    createProfileForm: document.getElementById("createProfileForm"),
+    avatarPicker: document.getElementById("avatarPicker"),
+    newProfileName: document.getElementById("newProfileName"),
+    profileFormError: document.getElementById("profileFormError")
   };
 
   let draggedGrapheme = null;
   let pendingChallengeTarget = null;
+  let selectedNewAvatar = SpellerEngine.AVATAR_CHOICES[0];
+  let editingProfileId = null;
   const loadedScriptPromises = {};
 
   function loadScriptOnce(src) {
@@ -113,6 +123,264 @@ window.SpellerUI = (() => {
     els.beltBadge.style.background = belt.color;
     els.beltBadge.style.borderColor = belt.border;
     els.beltBadge.style.color = belt.text;
+  }
+
+  function renderProfileHeader() {
+    if (!els.btnProfilePicker) return;
+    const active = SpellerEngine.getActiveProfile();
+    if (active.isGuest) {
+      els.btnProfilePicker.textContent = "🌿 Guest (Untracked) ▾";
+      els.btnProfilePicker.classList.add("guest");
+    } else {
+      els.btnProfilePicker.textContent = `${active.avatar} ${active.name} ▾`;
+      els.btnProfilePicker.classList.remove("guest");
+    }
+  }
+
+  function setProfileFormError(msg) {
+    if (!els.profileFormError) return;
+    if (msg) {
+      els.profileFormError.textContent = msg;
+      els.profileFormError.classList.remove("hidden");
+    } else {
+      els.profileFormError.textContent = "";
+      els.profileFormError.classList.add("hidden");
+    }
+  }
+
+  function renderAvatarPicker() {
+    if (!els.avatarPicker) return;
+    els.avatarPicker.innerHTML = "";
+    SpellerEngine.AVATAR_CHOICES.forEach(emoji => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "avatar-option" + (emoji === selectedNewAvatar ? " selected" : "");
+      btn.textContent = emoji;
+      btn.setAttribute("role", "radio");
+      btn.setAttribute("aria-checked", emoji === selectedNewAvatar ? "true" : "false");
+      btn.setAttribute("aria-label", `Select avatar ${emoji}`);
+      btn.onclick = () => {
+        selectedNewAvatar = emoji;
+        renderAvatarPicker();
+      };
+      els.avatarPicker.appendChild(btn);
+    });
+  }
+
+  function applyProfileSwitchUI() {
+    AudioEngine.stopAll();
+    renderProfileHeader();
+    renderBeltHeader();
+    renderStagePills();
+    openRuleCard(false);
+  }
+
+  function renderProfileModal() {
+    if (!els.profileList) return;
+    const profiles = SpellerEngine.listProfiles();
+    const active = SpellerEngine.getActiveProfile();
+    els.profileList.innerHTML = "";
+
+    profiles.forEach(p => {
+      const isActive = !active.isGuest && active.id === p.id;
+      const row = document.createElement("div");
+      row.className = "profile-row" + (isActive ? " active" : "");
+
+      if (editingProfileId === p.id) {
+        const form = document.createElement("form");
+        form.className = "profile-rename-row";
+        const input = document.createElement("input");
+        input.type = "text";
+        input.maxLength = 32;
+        input.value = p.name;
+        input.setAttribute("aria-label", `Rename ${p.name}`);
+
+        const saveBtn = document.createElement("button");
+        saveBtn.type = "submit";
+        saveBtn.className = "btn btn-primary btn-small";
+        saveBtn.textContent = "Save";
+
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.className = "btn btn-secondary btn-small";
+        cancelBtn.textContent = "Cancel";
+        cancelBtn.onclick = () => {
+          editingProfileId = null;
+          setProfileFormError("");
+          renderProfileModal();
+        };
+
+        input.onkeydown = (e) => {
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            editingProfileId = null;
+            setProfileFormError("");
+            renderProfileModal();
+          }
+        };
+
+        form.onsubmit = (e) => {
+          e.preventDefault();
+          const res = SpellerEngine.renameProfile(p.id, input.value);
+          if (!res.ok) {
+            setProfileFormError(res.error);
+            return;
+          }
+          editingProfileId = null;
+          setProfileFormError("");
+          renderProfileHeader();
+          renderProfileModal();
+        };
+
+        form.appendChild(input);
+        form.appendChild(saveBtn);
+        form.appendChild(cancelBtn);
+        row.appendChild(form);
+        els.profileList.appendChild(row);
+        requestAnimationFrame(() => input.focus());
+        return;
+      }
+
+      const selectBtn = document.createElement("button");
+      selectBtn.type = "button";
+      selectBtn.className = "profile-select-btn";
+      const avatarSpan = document.createElement("span");
+      avatarSpan.className = "profile-avatar";
+      avatarSpan.setAttribute("aria-hidden", "true");
+      avatarSpan.textContent = p.avatar;
+
+      const infoDiv = document.createElement("div");
+      infoDiv.className = "profile-info";
+
+      const nameDiv = document.createElement("div");
+      nameDiv.className = "profile-name";
+      nameDiv.textContent = p.name;
+      if (isActive) {
+        const tag = document.createElement("span");
+        tag.className = "profile-active-tag";
+        tag.textContent = "Active";
+        nameDiv.appendChild(tag);
+      }
+
+      const metaDiv = document.createElement("div");
+      metaDiv.className = "profile-meta";
+      const animalLabel = p.earnedAnimalsCount === 1 ? "animal" : "animals";
+      metaDiv.textContent = `${p.highestBelt.name} • ${p.earnedAnimalsCount} ${animalLabel}`;
+
+      infoDiv.appendChild(nameDiv);
+      infoDiv.appendChild(metaDiv);
+      selectBtn.appendChild(avatarSpan);
+      selectBtn.appendChild(infoDiv);
+      selectBtn.onclick = () => {
+        if (!isActive) {
+          SpellerEngine.switchProfile(p.id);
+          applyProfileSwitchUI();
+        }
+        closeProfileModal();
+      };
+
+      const actionsDiv = document.createElement("div");
+      actionsDiv.className = "profile-row-actions";
+
+      const renameBtn = document.createElement("button");
+      renameBtn.type = "button";
+      renameBtn.className = "profile-icon-btn";
+      renameBtn.textContent = "✏️";
+      renameBtn.title = `Rename ${p.name}`;
+      renameBtn.setAttribute("aria-label", `Rename ${p.name}`);
+      renameBtn.onclick = () => {
+        editingProfileId = p.id;
+        setProfileFormError("");
+        renderProfileModal();
+      };
+
+      const deleteBtn = document.createElement("button");
+      deleteBtn.type = "button";
+      deleteBtn.className = "profile-icon-btn";
+      deleteBtn.textContent = "🗑️";
+      deleteBtn.title = `Delete ${p.name}`;
+      deleteBtn.setAttribute("aria-label", `Delete ${p.name}`);
+      deleteBtn.onclick = () => {
+        if (!window.confirm(`Delete profile "${p.name}" and all of its saved progress?`)) {
+          return;
+        }
+        const wasActive = isActive;
+        SpellerEngine.deleteProfile(p.id);
+        if (wasActive) {
+          applyProfileSwitchUI();
+        } else {
+          renderProfileHeader();
+        }
+        renderProfileModal();
+      };
+
+      actionsDiv.appendChild(renameBtn);
+      actionsDiv.appendChild(deleteBtn);
+      row.appendChild(selectBtn);
+      row.appendChild(actionsDiv);
+      els.profileList.appendChild(row);
+    });
+
+    // Guest Mode row
+    const guestRow = document.createElement("div");
+    guestRow.className = "profile-row" + (active.isGuest ? " active" : "");
+
+    const guestBtn = document.createElement("button");
+    guestBtn.type = "button";
+    guestBtn.className = "profile-select-btn";
+
+    const guestAvatar = document.createElement("span");
+    guestAvatar.className = "profile-avatar";
+    guestAvatar.setAttribute("aria-hidden", "true");
+    guestAvatar.textContent = "🌿";
+
+    const guestInfo = document.createElement("div");
+    guestInfo.className = "profile-info";
+
+    const guestName = document.createElement("div");
+    guestName.className = "profile-name";
+    guestName.textContent = "Guest Mode";
+    if (active.isGuest) {
+      const tag = document.createElement("span");
+      tag.className = "profile-active-tag";
+      tag.textContent = "Active";
+      guestName.appendChild(tag);
+    }
+
+    const guestMeta = document.createElement("div");
+    guestMeta.className = "profile-meta";
+    guestMeta.textContent = "Untracked session • progress is not saved";
+
+    guestInfo.appendChild(guestName);
+    guestInfo.appendChild(guestMeta);
+    guestBtn.appendChild(guestAvatar);
+    guestBtn.appendChild(guestInfo);
+    guestBtn.onclick = () => {
+      SpellerEngine.switchProfile(SpellerEngine.GUEST_PROFILE_ID);
+      applyProfileSwitchUI();
+      closeProfileModal();
+    };
+
+    guestRow.appendChild(guestBtn);
+    els.profileList.appendChild(guestRow);
+
+    renderAvatarPicker();
+  }
+
+  function openProfileModal() {
+    if (!els.profileModal) return;
+    AudioEngine.stopAll();
+    editingProfileId = null;
+    setProfileFormError("");
+    renderProfileModal();
+    els.profileModal.classList.remove("hidden");
+  }
+
+  function closeProfileModal() {
+    if (!els.profileModal) return;
+    els.profileModal.classList.add("hidden");
+    editingProfileId = null;
+    setProfileFormError("");
   }
 
   function renderStagePills() {
@@ -810,9 +1078,41 @@ window.SpellerUI = (() => {
     SpellerEngine.load();
     SpellerEngine.selectStage(SpellerEngine.state.unlockedStage);
     setupVoiceSelector();
+    renderProfileHeader();
     renderBeltHeader();
     renderStagePills();
     openRuleCard(false);
+
+    if (els.btnProfilePicker) {
+      els.btnProfilePicker.onclick = () => openProfileModal();
+    }
+    if (els.btnCloseProfileModal) {
+      els.btnCloseProfileModal.onclick = () => closeProfileModal();
+    }
+    if (els.profileModal) {
+      els.profileModal.onclick = (e) => {
+        if (e.target === els.profileModal) closeProfileModal();
+      };
+    }
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && els.profileModal && !els.profileModal.classList.contains("hidden")) {
+        closeProfileModal();
+      }
+    });
+    if (els.createProfileForm) {
+      els.createProfileForm.onsubmit = (e) => {
+        e.preventDefault();
+        const res = SpellerEngine.createProfile(els.newProfileName.value, selectedNewAvatar);
+        if (!res.ok) {
+          setProfileFormError(res.error);
+          return;
+        }
+        els.newProfileName.value = "";
+        setProfileFormError("");
+        closeProfileModal();
+        applyProfileSwitchUI();
+      };
+    }
 
     if (els.dojoSearch) {
       els.dojoSearch.oninput = () => openDojoPicker(els.dojoSearch.value);
@@ -899,7 +1199,12 @@ window.SpellerUI = (() => {
     };
 
     document.getElementById("btnResetProgress").onclick = () => {
+      const active = SpellerEngine.getActiveProfile();
+      if (!window.confirm(`Reset all saved progress for ${active.name}?`)) {
+        return;
+      }
       SpellerEngine.resetProgress();
+      renderProfileHeader();
       renderBeltHeader();
       renderStagePills();
       openRuleCard(false);

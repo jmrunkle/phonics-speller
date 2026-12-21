@@ -1,5 +1,9 @@
 window.SpellerEngine = (() => {
-  const STORAGE_KEY = "phonics_speller_v4";
+  const LEGACY_STORAGE_KEY = "phonics_speller_v4";
+  const PROFILES_STORAGE_KEY = "phonics_speller_profiles_v1";
+  const GUEST_PROFILE_ID = "guest";
+  const MAX_PROFILE_NAME_LEN = 32;
+  const AVATAR_CHOICES = ["🦊", "🦉", "🐼", "🦁", "🐸", "🦄", "🐙", "🐝"];
 
   const BELT_RANKS = [
     { stage: 1, name: "White Belt", color: "#f8fafc", border: "#94a3b8", text: "#1e293b", stripe: null },
@@ -69,34 +73,346 @@ window.SpellerEngine = (() => {
     return state.earnedBelts.includes(window.CURRICULUM.stages.length);
   }
 
-  function load() {
+  function createEmptyProgress() {
+    return {
+      unlockedStage: 1,
+      earnedBelts: [],
+      masteredVocabDecks: [],
+      stageHistory: {}
+    };
+  }
+
+  function normalizeProgress(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const unlockedStage = Number.isFinite(Number(src.unlockedStage)) && Number(src.unlockedStage) >= 1
+      ? Math.floor(Number(src.unlockedStage))
+      : 1;
+    const earnedBelts = Array.isArray(src.earnedBelts) ? [...src.earnedBelts] : [];
+    const masteredVocabDecks = Array.isArray(src.masteredVocabDecks) ? [...src.masteredVocabDecks] : [];
+    const stageHistory = src.stageHistory && typeof src.stageHistory === "object" && !Array.isArray(src.stageHistory)
+      ? { ...src.stageHistory }
+      : {};
+    return {
+      unlockedStage,
+      earnedBelts,
+      masteredVocabDecks,
+      stageHistory
+    };
+  }
+
+  function cleanProfileName(raw) {
+    if (typeof raw !== "string") return "";
+    return raw.replace(/\s+/g, " ").trim().slice(0, MAX_PROFILE_NAME_LEN);
+  }
+
+  function generateProfileId() {
+    return `profile-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  }
+
+  let profileStore = null;
+  let guestProgress = createEmptyProgress();
+
+  function persistStore() {
+    if (!profileStore) return;
     try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-      if (saved) {
-        if (saved.unlockedStage) state.unlockedStage = saved.unlockedStage;
-        if (Array.isArray(saved.earnedBelts)) state.earnedBelts = saved.earnedBelts;
-        if (Array.isArray(saved.masteredVocabDecks)) state.masteredVocabDecks = saved.masteredVocabDecks;
-        if (saved.stageHistory && typeof saved.stageHistory === "object") state.stageHistory = saved.stageHistory;
-        state.currentStageNum = Math.min(state.unlockedStage, window.CURRICULUM.stages.length);
-      }
+      localStorage.setItem(PROFILES_STORAGE_KEY, JSON.stringify(profileStore));
     } catch (_) { }
   }
 
-  function save() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+  function ensureStore() {
+    if (!profileStore) {
+      profileStore = {
+        version: 1,
+        activeProfileId: "profile-default",
+        profiles: [
+          {
+            id: "profile-default",
+            name: "Learner 1",
+            avatar: AVATAR_CHOICES[0],
+            createdAt: Date.now(),
+            progress: createEmptyProgress()
+          }
+        ]
+      };
+    }
+    return profileStore;
+  }
+
+  function applyProgressToState(progress) {
+    const normalized = normalizeProgress(progress);
+    state.unlockedStage = normalized.unlockedStage;
+    state.earnedBelts = [...normalized.earnedBelts];
+    state.masteredVocabDecks = [...normalized.masteredVocabDecks];
+    state.stageHistory = { ...normalized.stageHistory };
+    state.currentStageNum = Math.min(state.unlockedStage, window.CURRICULUM.stages.length);
+  }
+
+  function snapshotStateProgress() {
+    return {
       unlockedStage: state.unlockedStage,
-      earnedBelts: state.earnedBelts,
-      masteredVocabDecks: state.masteredVocabDecks,
-      stageHistory: state.stageHistory
-    }));
+      earnedBelts: [...state.earnedBelts],
+      masteredVocabDecks: [...state.masteredVocabDecks],
+      stageHistory: { ...state.stageHistory }
+    };
+  }
+
+  function countAnimalsForMasteredDecks(masteredDecks) {
+    const list = window.DOJO_ANIMALS || [];
+    const mastered = new Set(masteredDecks || []);
+    return list.filter(a => mastered.has(a.deckId)).length;
+  }
+
+  function buildProfileSummary(profileObj) {
+    const progress = normalizeProgress(profileObj.progress);
+    const highestBelt = progress.earnedBelts.length
+      ? getBeltForStage(Math.max(...progress.earnedBelts))
+      : { name: "Novice (No Belt Yet)", color: "#e2e8f0", border: "#cbd5e1", text: "#475569", stripe: null };
+    return {
+      id: profileObj.id,
+      name: profileObj.name,
+      avatar: profileObj.avatar,
+      createdAt: profileObj.createdAt,
+      isGuest: false,
+      unlockedStage: progress.unlockedStage,
+      earnedBeltsCount: progress.earnedBelts.length,
+      highestBelt,
+      earnedAnimalsCount: countAnimalsForMasteredDecks(progress.masteredVocabDecks)
+    };
+  }
+
+  function isGuestMode() {
+    return ensureStore().activeProfileId === GUEST_PROFILE_ID;
+  }
+
+  function listProfiles() {
+    return ensureStore().profiles.map(buildProfileSummary);
+  }
+
+  function getActiveProfile() {
+    const store = ensureStore();
+    if (store.activeProfileId === GUEST_PROFILE_ID) {
+      const highestBelt = guestProgress.earnedBelts.length
+        ? getBeltForStage(Math.max(...guestProgress.earnedBelts))
+        : { name: "Novice (No Belt Yet)", color: "#e2e8f0", border: "#cbd5e1", text: "#475569", stripe: null };
+      return {
+        id: GUEST_PROFILE_ID,
+        name: "Guest Mode",
+        avatar: "🌿",
+        createdAt: null,
+        isGuest: true,
+        unlockedStage: guestProgress.unlockedStage,
+        earnedBeltsCount: guestProgress.earnedBelts.length,
+        highestBelt,
+        earnedAnimalsCount: countAnimalsForMasteredDecks(guestProgress.masteredVocabDecks)
+      };
+    }
+    const found = store.profiles.find(p => p.id === store.activeProfileId);
+    if (!found) {
+      store.activeProfileId = GUEST_PROFILE_ID;
+      return getActiveProfile();
+    }
+    return buildProfileSummary(found);
+  }
+
+  function createProfile(name, avatar = AVATAR_CHOICES[0]) {
+    const clean = cleanProfileName(name);
+    if (!clean) {
+      return { ok: false, error: "Please enter a learner name." };
+    }
+    const store = ensureStore();
+    const chosenAvatar = AVATAR_CHOICES.includes(avatar) ? avatar : AVATAR_CHOICES[0];
+    const profileObj = {
+      id: generateProfileId(),
+      name: clean,
+      avatar: chosenAvatar,
+      createdAt: Date.now(),
+      progress: createEmptyProgress()
+    };
+    store.profiles.push(profileObj);
+    store.activeProfileId = profileObj.id;
+    applyProgressToState(profileObj.progress);
+    state.isRetake = false;
+    selectStage(1);
+    persistStore();
+    return { ok: true, profile: buildProfileSummary(profileObj) };
+  }
+
+  function switchProfile(profileId) {
+    const store = ensureStore();
+    if (profileId === GUEST_PROFILE_ID) {
+      store.activeProfileId = GUEST_PROFILE_ID;
+      guestProgress = createEmptyProgress();
+      applyProgressToState(guestProgress);
+      state.isRetake = false;
+      selectStage(1);
+      persistStore();
+      return { ok: true, profile: getActiveProfile() };
+    }
+    const target = store.profiles.find(p => p.id === profileId);
+    if (!target) {
+      return { ok: false, error: "Profile not found." };
+    }
+    store.activeProfileId = target.id;
+    applyProgressToState(target.progress);
+    state.isRetake = false;
+    selectStage(Math.min(state.unlockedStage, window.CURRICULUM.stages.length));
+    persistStore();
+    return { ok: true, profile: buildProfileSummary(target) };
+  }
+
+  function renameProfile(profileId, newName, newAvatar) {
+    const clean = cleanProfileName(newName);
+    if (!clean) {
+      return { ok: false, error: "Please enter a learner name." };
+    }
+    const store = ensureStore();
+    const target = store.profiles.find(p => p.id === profileId);
+    if (!target) {
+      return { ok: false, error: "Profile not found." };
+    }
+    target.name = clean;
+    if (newAvatar && AVATAR_CHOICES.includes(newAvatar)) {
+      target.avatar = newAvatar;
+    }
+    persistStore();
+    return { ok: true, profile: buildProfileSummary(target) };
+  }
+
+  function deleteProfile(profileId) {
+    const store = ensureStore();
+    const idx = store.profiles.findIndex(p => p.id === profileId);
+    if (idx === -1) {
+      return { ok: false, error: "Profile not found." };
+    }
+    store.profiles.splice(idx, 1);
+    if (store.activeProfileId === profileId) {
+      if (store.profiles.length > 0) {
+        const next = store.profiles[0];
+        store.activeProfileId = next.id;
+        applyProgressToState(next.progress);
+      } else {
+        store.activeProfileId = GUEST_PROFILE_ID;
+        guestProgress = createEmptyProgress();
+        applyProgressToState(guestProgress);
+      }
+      state.isRetake = false;
+      selectStage(Math.min(state.unlockedStage, window.CURRICULUM.stages.length));
+    }
+    persistStore();
+    return { ok: true, activeProfile: getActiveProfile() };
+  }
+
+  function load() {
+    let loadedStore = null;
+    try {
+      const raw = localStorage.getItem(PROFILES_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && Array.isArray(parsed.profiles)) {
+          const seen = new Set();
+          const profiles = [];
+          for (const item of parsed.profiles) {
+            if (!item || typeof item !== "object") continue;
+            const id = typeof item.id === "string" && item.id.trim() && item.id !== GUEST_PROFILE_ID
+              ? item.id.trim()
+              : generateProfileId();
+            if (seen.has(id)) continue;
+            seen.add(id);
+            const name = cleanProfileName(item.name) || "Learner";
+            const avatar = typeof item.avatar === "string" && item.avatar.trim()
+              ? item.avatar.trim()
+              : AVATAR_CHOICES[0];
+            const createdAt = Number.isFinite(Number(item.createdAt)) ? Number(item.createdAt) : Date.now();
+            profiles.push({
+              id,
+              name,
+              avatar,
+              createdAt,
+              progress: normalizeProgress(item.progress)
+            });
+          }
+          const activeProfileId =
+            parsed.activeProfileId === GUEST_PROFILE_ID ||
+            profiles.some(p => p.id === parsed.activeProfileId)
+              ? parsed.activeProfileId
+              : (profiles[0]?.id || GUEST_PROFILE_ID);
+          loadedStore = {
+            version: 1,
+            activeProfileId,
+            profiles
+          };
+        }
+      }
+    } catch (_) { }
+
+    if (loadedStore) {
+      profileStore = loadedStore;
+    } else {
+      let migratedProgress = createEmptyProgress();
+      let didMigrate = false;
+      try {
+        const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+        if (legacyRaw) {
+          const legacyParsed = JSON.parse(legacyRaw);
+          if (legacyParsed && typeof legacyParsed === "object") {
+            migratedProgress = normalizeProgress(legacyParsed);
+            didMigrate = true;
+          }
+        }
+      } catch (_) { }
+
+      profileStore = {
+        version: 1,
+        activeProfileId: "profile-default",
+        profiles: [
+          {
+            id: "profile-default",
+            name: "Learner 1",
+            avatar: AVATAR_CHOICES[0],
+            createdAt: Date.now(),
+            progress: migratedProgress
+          }
+        ]
+      };
+      if (didMigrate) {
+        persistStore();
+      }
+    }
+
+    if (profileStore.activeProfileId === GUEST_PROFILE_ID) {
+      applyProgressToState(guestProgress);
+    } else {
+      const active = profileStore.profiles.find(p => p.id === profileStore.activeProfileId);
+      applyProgressToState(active ? active.progress : createEmptyProgress());
+    }
+  }
+
+  function save() {
+    const store = ensureStore();
+    if (store.activeProfileId === GUEST_PROFILE_ID) {
+      guestProgress = snapshotStateProgress();
+      return;
+    }
+    const active = store.profiles.find(p => p.id === store.activeProfileId);
+    if (active) {
+      active.progress = snapshotStateProgress();
+      persistStore();
+    }
   }
 
   function resetProgress() {
-    localStorage.removeItem(STORAGE_KEY);
-    state.unlockedStage = 1;
-    state.earnedBelts = [];
-    state.masteredVocabDecks = [];
-    state.stageHistory = {};
+    const store = ensureStore();
+    const empty = createEmptyProgress();
+    if (store.activeProfileId === GUEST_PROFILE_ID) {
+      guestProgress = empty;
+    } else {
+      const active = store.profiles.find(p => p.id === store.activeProfileId);
+      if (active) {
+        active.progress = empty;
+        persistStore();
+      }
+    }
+    applyProgressToState(empty);
     state.isRetake = false;
     selectStage(1);
   }
@@ -513,6 +829,15 @@ window.SpellerEngine = (() => {
 
   return {
     state,
+    AVATAR_CHOICES,
+    GUEST_PROFILE_ID,
+    isGuestMode,
+    listProfiles,
+    getActiveProfile,
+    createProfile,
+    switchProfile,
+    renameProfile,
+    deleteProfile,
     getBeltForStage,
     getHighestBelt,
     isGraduated,
