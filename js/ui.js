@@ -57,6 +57,7 @@ window.SpellerUI = (() => {
   let pendingChallengeTarget = null;
   let selectedNewAvatar = SpellerEngine.AVATAR_CHOICES[0];
   let editingProfileId = null;
+  let editingProfileAvatar = null;
   const loadedScriptPromises = {};
 
   function loadScriptOnce(src) {
@@ -188,12 +189,43 @@ window.SpellerUI = (() => {
 
       if (editingProfileId === p.id) {
         const form = document.createElement("form");
-        form.className = "profile-rename-row";
+        form.className = "profile-edit-form";
+
+        const editAvatarPicker = document.createElement("div");
+        editAvatarPicker.className = "avatar-picker";
+        editAvatarPicker.setAttribute("role", "radiogroup");
+        editAvatarPicker.setAttribute("aria-label", `Choose avatar for ${p.name}`);
+
+        const editAvatarButtons = [];
+        SpellerEngine.AVATAR_CHOICES.forEach(emoji => {
+          const avatarBtn = document.createElement("button");
+          avatarBtn.type = "button";
+          const isSelected = emoji === editingProfileAvatar;
+          avatarBtn.className = "avatar-option" + (isSelected ? " selected" : "");
+          avatarBtn.textContent = emoji;
+          avatarBtn.setAttribute("role", "radio");
+          avatarBtn.setAttribute("aria-checked", isSelected ? "true" : "false");
+          avatarBtn.setAttribute("aria-label", `Select avatar ${emoji}`);
+          avatarBtn.onclick = () => {
+            editingProfileAvatar = emoji;
+            editAvatarButtons.forEach(({ btn, value }) => {
+              const selected = value === editingProfileAvatar;
+              btn.classList.toggle("selected", selected);
+              btn.setAttribute("aria-checked", selected ? "true" : "false");
+            });
+          };
+          editAvatarButtons.push({ btn: avatarBtn, value: emoji });
+          editAvatarPicker.appendChild(avatarBtn);
+        });
+
+        const nameRow = document.createElement("div");
+        nameRow.className = "profile-rename-row";
+
         const input = document.createElement("input");
         input.type = "text";
         input.maxLength = 32;
         input.value = p.name;
-        input.setAttribute("aria-label", `Rename ${p.name}`);
+        input.setAttribute("aria-label", `Edit name for ${p.name}`);
 
         const saveBtn = document.createElement("button");
         saveBtn.type = "submit";
@@ -206,6 +238,7 @@ window.SpellerUI = (() => {
         cancelBtn.textContent = "Cancel";
         cancelBtn.onclick = () => {
           editingProfileId = null;
+          editingProfileAvatar = null;
           setProfileFormError("");
           renderProfileModal();
         };
@@ -214,6 +247,7 @@ window.SpellerUI = (() => {
           if (e.key === "Escape") {
             e.stopPropagation();
             editingProfileId = null;
+            editingProfileAvatar = null;
             setProfileFormError("");
             renderProfileModal();
           }
@@ -221,20 +255,23 @@ window.SpellerUI = (() => {
 
         form.onsubmit = (e) => {
           e.preventDefault();
-          const res = SpellerEngine.renameProfile(p.id, input.value);
+          const res = SpellerEngine.renameProfile(p.id, input.value, editingProfileAvatar);
           if (!res.ok) {
             setProfileFormError(res.error);
             return;
           }
           editingProfileId = null;
+          editingProfileAvatar = null;
           setProfileFormError("");
           renderProfileHeader();
           renderProfileModal();
         };
 
-        form.appendChild(input);
-        form.appendChild(saveBtn);
-        form.appendChild(cancelBtn);
+        nameRow.appendChild(input);
+        nameRow.appendChild(saveBtn);
+        nameRow.appendChild(cancelBtn);
+        form.appendChild(editAvatarPicker);
+        form.appendChild(nameRow);
         row.appendChild(form);
         els.profileList.appendChild(row);
         requestAnimationFrame(() => input.focus());
@@ -286,10 +323,11 @@ window.SpellerUI = (() => {
       renameBtn.type = "button";
       renameBtn.className = "profile-icon-btn";
       renameBtn.textContent = "✏️";
-      renameBtn.title = `Rename ${p.name}`;
-      renameBtn.setAttribute("aria-label", `Rename ${p.name}`);
+      renameBtn.title = `Edit ${p.name}`;
+      renameBtn.setAttribute("aria-label", `Edit ${p.name}`);
       renameBtn.onclick = () => {
         editingProfileId = p.id;
+        editingProfileAvatar = p.avatar;
         setProfileFormError("");
         renderProfileModal();
       };
@@ -371,6 +409,7 @@ window.SpellerUI = (() => {
     if (!els.profileModal) return;
     AudioEngine.stopAll();
     editingProfileId = null;
+    editingProfileAvatar = null;
     setProfileFormError("");
     renderProfileModal();
     els.profileModal.classList.remove("hidden");
@@ -380,6 +419,7 @@ window.SpellerUI = (() => {
     if (!els.profileModal) return;
     els.profileModal.classList.add("hidden");
     editingProfileId = null;
+    editingProfileAvatar = null;
     setProfileFormError("");
   }
 
